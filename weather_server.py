@@ -1,45 +1,213 @@
 """
-天气 Agent Web Server — Flask 后端
+天气 Agent Web Server — Flask 后端 (LangChain 版)
+基于 LangChain AgentExecutor 的 ReAct Agent
 增强记忆系统：跨对话记忆、RAG 语义检索、自动提取、Markdown 导出
 """
 import json
 import os
 import re
+import queue
+import threading
+import time as _time
 import requests
 from flask import Flask, render_template, request, jsonify, Response
-from openai import OpenAI
 from datetime import datetime
+
+# ================= LangChain 组件 =================
+from langchain_openai import ChatOpenAI
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage, AIMessage, AIMessageChunk, SystemMessage, ToolMessage
+from langchain.agents import create_agent
 
 # RAG 引擎（延迟初始化）
 import memory_rag
 
 app = Flask(__name__)
+# 前端模板改动后无需重启服务，浏览器刷新即生效
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+# 页面热刷新（模板一变浏览器自动刷新），仅开发用；设 ENABLE_HOT_RELOAD=0 关闭
+app.config["ENABLE_HOT_RELOAD"] = os.getenv("ENABLE_HOT_RELOAD", "1") == "1"
 
 # ================= 配置区域 =================
 from dotenv import load_dotenv
 load_dotenv()
 
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
+DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 QWEATHER_API_KEY = os.environ.get("QWEATHER_API_KEY", "")
 QWEATHER_HOST = os.environ.get("QWEATHER_HOST", "n63tehkbee.re.qweatherapi.com")
 AQICN_TOKEN = os.environ.get("AQICN_TOKEN", "")
 GAODE_API_KEY = os.environ.get("GAODE_API_KEY", "")
-MODEL_NAME = "deepseek-v4-flash"
+MODEL_NAME = "mimo-v2.5"
 MEMORY_DIR = os.path.dirname(os.path.abspath(__file__))
 MEMORY_JSON = os.path.join(MEMORY_DIR, "agent_memory.json")
 MEMORY_MD = os.path.join(MEMORY_DIR, "agent_memory.md")
-CHAT_HISTORY_FILE = os.path.join(MEMORY_DIR, "chat_history.json")
 SESSIONS_DIR = os.path.join(MEMORY_DIR, "sessions")
 os.makedirs(SESSIONS_DIR, exist_ok=True)
-MAX_ITERATIONS = 5
 
-client = OpenAI(
+# ================= 动态迭代配置 =================
+MIN_ITERATIONS = 2
+MAX_ITERATIONS = 8
+COMPLEX_KEYWORDS = ['规划', '攻略', '行程', '路线', '对比', '比较', '推荐', '安排']
+SIMPLE_KEYWORDS = ['几点', '星期几', '天气', '在哪里']
+
+def estimate_iterations(query: str) -> int:
+    """根据查询复杂度动态调整最大迭代次数"""
+    q = query.lower()
+    if any(kw in q for kw in COMPLEX_KEYWORDS):
+        return MAX_ITERATIONS
+    if any(kw in q for kw in SIMPLE_KEYWORDS):
+        return MIN_ITERATIONS
+    return 5
+
+# ================= Fast-Path（简单意图直连，跳过 Agent 决策轮） =================
+# 命中后：直接调工具 → 单次 LLM 生成回答，省掉一整轮 LLM 决策往返（约10-15秒）
+FASTPATH_EXCLUDE = ("规划", "攻略", "行程", "路线", "怎么走", "怎么去", "推荐", "哪里", "好玩",
+                    "美食", "酒店", "住宿", "景点", "对比", "比较", "预算", "多少钱", "穿衣",
+                    "穿什么", "预警", "周边", "附近", "记一下", "记住", "我在哪", "哪里玩")
+_FASTPATH_CITY_RE = re.compile(
+    r"^(?:查一?下|看看|问问|告诉我|帮我看?下)?([一-龥]{2,4}?)的?"
+    r"(?:今天|明天|后天|现在|这几天|这周|最近)?"
+    r"(天气|天气预报|气温|空气|空气质量|雾霾|下雨|热不热|冷不冷|多少度)")
+_FASTPATH_STOP = {"今天", "明天", "后天", "现在", "这里", "当地", "外面", "最近", "这几天", "这周", "全国"}
+
+def _extract_fastpath_city(query: str) -> str:
+    """提取简单查询中的城市：优先命中画像中已验证城市，其次模式匹配 + Geo API 验证"""
+    favs = session_memory.get("user_profile", {}).get("favorite_cities", [])
+    for c in sorted(favs, key=len, reverse=True):
+        if c and len(c) >= 2 and c in query:
+            return c
+    m = _FASTPATH_CITY_RE.match(query)
+    if m:
+        cand = m.group(1)
+        if cand not in _FASTPATH_STOP and len(cand) >= 2:
+            try:
+                if _get_location_id(cand):
+                    return cand
+            except Exception:
+                pass
+    return None
+
+def detect_fast_path(query: str):
+    """识别高频简单意图，返回 (tool_name, args) 或 None。宁可错过也不误判，未命中走正常 Agent"""
+    q = query.strip()
+    if any(kw in q for kw in FASTPATH_EXCLUDE):
+        return None
+    city = _extract_fastpath_city(q)
+    if not city:
+        return None
+    upper_q = q.upper()
+    if "空气" in q or "雾霾" in q or "AQI" in upper_q or "PM2.5" in upper_q or "PM" in upper_q:
+        return ("get_air_quality", {"city": city})
+    if "预报" in q or "明天" in q or "后天" in q or "未来" in q or "这几天" in q or "这周" in q:
+        return ("get_forecast", {"city": city, "days": 3})
+    if any(kw in q for kw in ("天气", "气温", "多少度", "几度", "热不热", "冷不冷", "下雨")):
+        return ("get_weather", {"city": city})
+    return None
+
+FASTPATH_PROMPT = """你是一个活泼可爱的个人出行助手。用户问了一个简单的天气类问题，实时数据已经帮你查好。
+要求：
+- 直接基于给定数据回答，**不要编造数据中没有的信息**，不要提及 JSON、工具等术语
+- 语气轻松贴心，像朋友聊天，适当用 emoji
+- 结合数据给 1-2 条实用小建议（如带伞/防晒/添衣），怕冷怕热等用户体质信息若在记忆中要结合
+- 控制在 150 字以内"""
+
+# ================= HTTP 连接复用（按线程） =================
+_http_local = threading.local()
+
+def _http_get(url: str, **kwargs) -> requests.Response:
+    """按线程复用 requests.Session，避免每次调用重建 TCP+TLS 连接"""
+    sess = getattr(_http_local, "session", None)
+    if sess is None:
+        sess = requests.Session()
+        _http_local.session = sess
+    kwargs.setdefault("timeout", 10)
+    return sess.get(url, **kwargs)
+
+# ================= LangChain LLM =================
+# request_timeout：端点偶发挂起（连接开着但永不返回数据），
+# 不设超时会永久阻塞生成线程；超时后报错走兜底逻辑
+llm = ChatOpenAI(
+    model=MODEL_NAME,
     api_key=DEEPSEEK_API_KEY,
-    base_url="https://api.deepseek.com"
+    base_url=DEEPSEEK_BASE_URL,
+    temperature=0.7,
+    streaming=True,
+    request_timeout=180,
 )
 
-# ================= 增强记忆系统 =================
-# 结构化记忆格式，类似 Claude Code 的 MEMORY.md 设计
+# Fast-Path 专用 LLM：关闭 reasoning（mimo-v2.5 默认先生成约2000字"思考"，
+# 用户干等近20秒才见第一个字；实测 enable_thinking=false 首字 20s→5s，总时长 -64%）。
+# 复杂 Agent 规划仍用带思考的 llm，保证工具决策质量。
+llm_fast = ChatOpenAI(
+    model=MODEL_NAME,
+    api_key=DEEPSEEK_API_KEY,
+    base_url=DEEPSEEK_BASE_URL,
+    temperature=0.7,
+    streaming=True,
+    request_timeout=90,
+    # langchain_openai 1.3：model_kwargs 的键会作为 SDK create() 的 kwarg，
+    # extra_body 是 SDK 合法参数，其内容会被合并进 HTTP body 顶层 → enable_thinking 真正生效
+    model_kwargs={"extra_body": {"enable_thinking": False}},
+)
+
+# ================= Eval / Tracing =================
+class TraceCollector:
+    """收集 Agent 执行轨迹，用于调试和评估"""
+    def __init__(self):
+        self.steps = []
+        self.start_time = None
+        self.total_tokens = 0
+        self.tool_calls_count = 0
+        self.errors = []
+
+    def start(self, query: str):
+        self.steps = []
+        self.start_time = _time.time()
+        self.total_tokens = 0
+        self.tool_calls_count = 0
+        self.errors = []
+        self.add("query", {"text": query})
+
+    def add(self, step_type: str, data: dict):
+        self.steps.append({
+            "type": step_type,
+            "time": datetime.now().isoformat(),
+            "elapsed_ms": int((_time.time() - self.start_time) * 1000) if self.start_time else 0,
+            **data
+        })
+
+    def add_tool_call(self, name: str, args: dict, result: str, success: bool):
+        self.tool_calls_count += 1
+        self.add("tool_call", {
+            "tool": name, "args": args,
+            "result_preview": str(result)[:200],
+            "success": success
+        })
+
+    def add_error(self, error: str, context: str = ""):
+        self.errors.append({"error": error, "context": context})
+        self.add("error", {"message": error, "context": context})
+
+    def finish(self) -> dict:
+        elapsed = int((_time.time() - self.start_time) * 1000) if self.start_time else 0
+        return {
+            "trace_id": id(self),
+            "duration_ms": elapsed,
+            "steps": len(self.steps),
+            "tool_calls": self.tool_calls_count,
+            "errors": len(self.errors),
+            "success": len(self.errors) == 0
+        }
+
+    def get_summary(self) -> str:
+        result = self.finish()
+        return (f"[Trace] {result['duration_ms']}ms, "
+                f"{result['steps']} steps, "
+                f"{result['tool_calls']} tool calls, "
+                f"{result['errors']} errors")
+
+# ================= 结构化记忆格式 =================
 
 def _default_memory() -> dict:
     return {
@@ -63,7 +231,6 @@ def load_memory() -> dict:
         try:
             with open(MEMORY_JSON, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            # 兼容旧版本
             if data.get("version") != 2:
                 return _migrate_old_memory(data)
             return data
@@ -72,7 +239,6 @@ def load_memory() -> dict:
     return _default_memory()
 
 def _migrate_old_memory(old: dict) -> dict:
-    """从 v1 格式迁移到 v2"""
     new = _default_memory()
     new["user_profile"]["favorite_cities"] = old.get("favorite_cities", [])
     new["user_profile"]["clothing_preference"] = old.get("clothing_preference", "normal")
@@ -80,12 +246,19 @@ def _migrate_old_memory(old: dict) -> dict:
     save_memory(new, rebuild_index=True)
     return new
 
-def save_memory(memory: dict, rebuild_index: bool = False):
+_MD_EXPORT_INTERVAL = 60  # Markdown 导出节流秒数
+_last_md_export = 0.0
+
+def save_memory(memory: dict, rebuild_index: bool = False, force_export: bool = False):
+    global _last_md_export
     memory["version"] = 2
     with open(MEMORY_JSON, "w", encoding="utf-8") as f:
         json.dump(memory, f, ensure_ascii=False, indent=2)
-    _export_memory_md(memory)
-    # 仅在明确需要时重建索引（add_fact 已增量更新）
+    # MD 导出是纯展示用途，节流避免一轮对话多次全量重写
+    now = _time.time()
+    if force_export or (now - _last_md_export) > _MD_EXPORT_INTERVAL:
+        _export_memory_md(memory)
+        _last_md_export = now
     if rebuild_index and memory_rag.RAG_READY:
         memory_rag.rebuild_index(memory.get("facts", []))
 
@@ -96,18 +269,42 @@ def _next_fact_id(memory: dict) -> int:
 
 def add_fact(memory: dict, content: str, category: str = "general",
              importance: str = "medium", source: str = "conversation") -> dict:
-    """添加一条事实到记忆库"""
-    # 去重：检查是否已有相同内容
+    content = (content or "").strip()
+    if not content or _is_noise_fact(content):
+        return {}
+    category = _normalize_category(category)
+
     for fact in memory["facts"]:
-        if fact["content"].strip() == content.strip():
+        if fact["content"].strip() == content:
             fact["last_accessed"] = datetime.now().isoformat()
             fact["access_count"] = fact.get("access_count", 0) + 1
+            # 同步强化画像字段（若已有事实重复提及）
+            _promote_fact_to_profile(memory, content, category)
             save_memory(memory)
             return fact
 
+    # 语义去重：向量库中已有高度相似事实则视为重复，只更新访问记录
+    if memory_rag.RAG_READY:
+        try:
+            dup = memory_rag.find_similar_fact(content, threshold=0.85)
+            if dup:
+                for fact in memory["facts"]:
+                    if fact["id"] == dup["fact_id"]:
+                        fact["last_accessed"] = datetime.now().isoformat()
+                        fact["access_count"] = fact.get("access_count", 0) + 1
+                        # 若新内容更具体/更短更清晰，可替换保留文案
+                        if len(content) < len(fact["content"]) and len(content) >= 6:
+                            fact["content"] = content
+                        _promote_fact_to_profile(memory, content, category)
+                        save_memory(memory)
+                        print(f"[Memory] 语义去重: '{content[:20]}' ≈ #{fact['id']} (sim={dup['similarity']})")
+                        return fact
+        except Exception as e:
+            print(f"[Memory] 语义去重检查异常: {e}")
+
     fact = {
         "id": _next_fact_id(memory),
-        "content": content.strip(),
+        "content": content,
         "category": category,
         "importance": importance,
         "source": source,
@@ -116,23 +313,92 @@ def add_fact(memory: dict, content: str, category: str = "general",
         "access_count": 1
     }
     memory["facts"].append(fact)
-    # 增量写入向量索引
+    _promote_fact_to_profile(memory, content, category)
     if memory_rag.RAG_READY:
         memory_rag.add_to_index(fact)
     save_memory(memory)
     return fact
 
+
+_NOISE_FACT_PATTERNS = [
+    r"(询问|查询|问过|查了|查询过|关注过).{0,24}(天气|空气|预报|景点)",
+    r"(当前|现在).{0,8}(天气|时间|日期|气温|位置)",
+    r"可能.{0,6}(居住|关注|来自|位于|计划|在)",
+    r"(对话日期|当前日期|当前时间是)",
+    r"(需要一份?.{0,8}(攻略|规划)|需要出行规划|有出行游玩的需求)",
+    r"(Hello\s*World|微积分|C语言)",
+    r"(睡不着|准备睡觉)",
+    r"^月?\d{1,2}日",
+    r"(未来两天适合|天气闷热且有)",
+    r"(提到佛山或罗定|关注过佛山)$",
+]
+_NOISE_FACT_RE = [re.compile(p) for p in _NOISE_FACT_PATTERNS]
+
+_CATEGORY_ALIASES = {
+    "personal": "personal", "个人信息": "personal", "个人": "personal",
+    "preference": "preference", "偏好": "preference", "喜好": "preference",
+    "plan": "plan", "计划": "plan",
+    "travel": "travel", "旅行": "travel", "旅游": "travel",
+    "health": "health", "健康": "health",
+    "work": "work", "工作": "work",
+    "general": "general", "其他": "general", "其他信息": "general",
+}
+
+
+def _normalize_category(cat: str) -> str:
+    return _CATEGORY_ALIASES.get((cat or "general").strip(), "general")
+
+
+def _is_noise_fact(content: str) -> bool:
+    """过滤瞬时查询、猜测性语句、无价值碎片"""
+    c = content.strip()
+    if len(c) < 4 or len(c) > 80:
+        return True
+    if any(k in c for k in ("街道", "号附近", "经纬度", "殡仪馆", "烈士")):
+        return True
+    if c in ("你是罗定人",) or c.endswith("的需求"):
+        return True
+    for pat in _NOISE_FACT_RE:
+        if pat.search(c):
+            return True
+    return False
+
+
+def _promote_fact_to_profile(memory: dict, content: str, category: str):
+    """从稳定事实反哺用户画像字段"""
+    profile = memory.setdefault("user_profile", _default_memory()["user_profile"])
+    # 家乡 / 常住
+    if not profile.get("home_city"):
+        m = re.search(r"(?:老家|家乡|住在|居住在|来自)(?:是|在)?([\u4e00-\u9fff]{2,6})", content)
+        if m:
+            city = m.group(1).rstrip("的人市")
+            if len(city) >= 2:
+                try:
+                    if _get_location_id(city):
+                        profile["home_city"] = city
+                except Exception:
+                    pass
+    # 体质
+    if "怕热" in content:
+        profile["clothing_preference"] = "heat_sensitive"
+    elif "怕冷" in content:
+        profile["clothing_preference"] = "cold_sensitive"
+    # 姓名
+    if not profile.get("name"):
+        m = re.search(r"(?:我叫|我的名字是|姓名[:：]\s*)([\u4e00-\u9fffA-Za-z]{2,12})", content)
+        if m:
+            profile["name"] = m.group(1)
+    memory["user_profile"] = profile
+
+
 def search_memory(memory: dict, query: str) -> list:
-    """RAG 混合检索：向量语义 + 关键词匹配"""
     facts = memory.get("facts", [])
     if not facts:
         return []
 
     if memory_rag.RAG_READY:
-        # RAG 模式：语义 + 关键词混合检索
         results = memory_rag.hybrid_search(query, facts, top_k=10)
     else:
-        # 降级：纯关键词匹配
         results = []
         query_lower = query.lower()
         keywords = set(re.findall(r'[一-鿿]+|[a-zA-Z]+', query_lower))
@@ -148,7 +414,6 @@ def search_memory(memory: dict, query: str) -> list:
                 results.append({**fact, "_score": score})
         results.sort(key=lambda x: -x["_score"])
 
-    # 更新访问计数（不写磁盘，下次 save_memory 时统一保存）
     for r in results[:5]:
         for fact in memory["facts"]:
             if fact["id"] == r["id"]:
@@ -159,10 +424,8 @@ def search_memory(memory: dict, query: str) -> list:
     return results[:10]
 
 def get_relevant_memories(memory: dict, user_query: str) -> str:
-    """获取与当前查询相关的记忆摘要"""
     parts = []
 
-    # 用户画像
     profile = memory.get("user_profile", {})
     profile_items = []
     if profile.get("name"):
@@ -183,7 +446,6 @@ def get_relevant_memories(memory: dict, user_query: str) -> str:
     if profile_items:
         parts.append("## 用户画像\n" + "\n".join(f"- {item}" for item in profile_items))
 
-    # 搜索相关事实（跳过空查询）
     if user_query == "__profile_only__":
         relevant = []
     else:
@@ -196,7 +458,6 @@ def get_relevant_memories(memory: dict, user_query: str) -> str:
             fact_lines.append(f"{cat_emoji} {f['content']}")
         parts.append("## 相关记忆\n" + "\n".join(fact_lines))
 
-    # 最近对话摘要
     recent_convs = memory.get("conversations", [])[-3:]
     if recent_convs:
         conv_lines = []
@@ -207,113 +468,147 @@ def get_relevant_memories(memory: dict, user_query: str) -> str:
 
     return "\n\n".join(parts) if parts else "暂无相关记忆"
 
-def auto_extract_facts(memory: dict, user_query: str, assistant_reply: str):
-    """用 LLM 自动从对话中提取重要事实"""
+def post_process_conversation(memory: dict, user_query: str, assistant_reply: str, tool_calls: list):
+    """每轮对话后的记忆后处理：单次 LLM 调用同时产出 对话摘要 + 事实提取 + 城市识别"""
+    payload = {"summary": "", "facts": [], "cities": []}
     try:
-        extract_prompt = f"""分析以下对话，提取关于用户的**重要事实和个人信息**。
-只提取确实提到的信息，不要猜测。每条事实用一行中文描述。
+        prompt = f"""分析以下对话，严格输出一个 JSON 对象（不要 markdown 代码块，不要输出其他文字）：
 
-用户说: {user_query}
+用户说: {user_query[:300]}
 助手回复: {assistant_reply[:500]}
 
-提取规则:
-- 用户的姓名、住处、工作等个人信息
-- 用户的偏好（怕冷/怕热、喜欢/不喜欢的天气）
-- 用户的出行计划、旅行安排
-- 用户的日常活动习惯
-- 与天气相关的重要上下文
+JSON 格式：
+{{"summary": "一句话概括对话核心（20字以内）", "facts": [{{"content":"...", "category":"personal|preference|plan|travel|health|work"}}], "cities": ["..."]}}
 
-输出格式: 每行一条事实，没有事实则输出"无"。不要编号，不要标点符号。
-最多提取 5 条。"""
+facts 提取规则（非常重要）：
+1. 只提取用户明确陈述的、可长期复用的个人信息（如：姓名、家乡/常住地、学校/工作、怕冷怕热、饮食偏好、明确的出行计划）
+2. 严禁提取：天气查询本身、瞬时位置/GPS、"可能/推测"、对话日期时间、通用请求（要攻略）、助手自己的回复内容
+3. 同一信息只写一条，措辞精炼（如"家乡是罗定"，不要写"用户可能居住在罗定或对罗定有关注"）
+4. 最多 3 条；没有合格事实则返回空数组 []
+5. category 必须是 personal/preference/plan/travel/health/work 之一
 
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[{"role": "user", "content": extract_prompt}],
-            max_tokens=300,
-            temperature=0.1
-        )
-        text = response.choices[0].message.content.strip()
-        if text == "无" or not text:
-            return
+cities：对话中提到的真实标准城市名（如"佛山""上海"），区/街道/景点不算，没有则 []"""
 
-        # 自动分类
-        category_map = {
-            "住": "personal", "家": "personal", "工作": "work", "公司": "work",
-            "怕冷": "preference", "怕热": "preference", "喜欢": "preference", "不喜欢": "preference",
-            "出差": "plan", "旅行": "travel", "旅游": "travel", "计划": "plan",
-            "跑步": "health", "运动": "health",
-        }
-        importance_keywords = {"出差", "旅行", "住", "家", "怕冷", "怕热", "过敏", "病"}
+        response = llm.invoke(prompt)
+        text = response.content.strip()
+        text = re.sub(r"```(?:json)?", "", text).strip()
+        match = re.search(r"\{[\s\S]*\}", text)
+        if match:
+            data = json.loads(match.group(0))
+            if isinstance(data, dict):
+                payload["summary"] = str(data.get("summary", "")).strip()
+                raw_facts = data.get("facts") or []
+                facts = []
+                for item in raw_facts:
+                    if isinstance(item, dict):
+                        c = str(item.get("content", "")).strip()
+                        cat = _normalize_category(str(item.get("category", "general")))
+                        if c:
+                            facts.append({"content": c, "category": cat})
+                    elif isinstance(item, str) and item.strip():
+                        facts.append({"content": item.strip(), "category": "general"})
+                payload["facts"] = facts
+                payload["cities"] = [str(x).strip() for x in (data.get("cities") or []) if str(x).strip()]
+    except Exception as e:
+        print(f"[PostProcess] LLM 后处理失败: {e}")
 
-        for line in text.strip().split("\n"):
-            line = line.strip().lstrip("0123456789.、-• ")
-            if not line or len(line) < 4:
-                continue
+    # 1. 记录对话摘要
+    tools_used = [tc.get("name", "") for tc in (tool_calls or [])]
+    conv = {
+        "time": datetime.now().isoformat(),
+        "user_query": user_query[:200],
+        "summary": payload["summary"] or user_query[:30],
+        "tools_used": tools_used,
+        "cities_mentioned": [r.get("city", "") for tc in (tool_calls or []) if isinstance((r := tc.get("result")), dict) and r.get("city")]
+    }
+    memory.setdefault("conversations", []).append(conv)
+    memory["conversations"] = memory["conversations"][-200:]
 
-            # 分类
-            category = "general"
-            for kw, cat in category_map.items():
+    # 2. 写入提取到的事实（噪声过滤 + 语义去重在 add_fact 内完成）
+    importance_keywords = {"出差", "旅行", "旅游", "住", "家", "老家", "家乡", "怕冷", "怕热", "过敏", "病"}
+    for item in payload["facts"][:3]:
+        line = item["content"]
+        if len(line) < 4 or _is_noise_fact(line):
+            continue
+        category = item.get("category") or "general"
+        if category == "general":
+            for kw, cat in (("住", "personal"), ("家", "personal"), ("工作", "work"), ("公司", "work"),
+                            ("怕冷", "preference"), ("怕热", "preference"), ("喜欢", "preference"),
+                            ("出差", "plan"), ("旅行", "travel"), ("旅游", "travel"), ("计划", "plan"),
+                            ("跑步", "health"), ("运动", "health")):
                 if kw in line:
                     category = cat
                     break
+        importance = "high" if any(kw in line for kw in importance_keywords) else "medium"
+        add_fact(memory, line, category=category, importance=importance, source="auto_extract")
 
-            # 重要性
-            importance = "medium"
-            for kw in importance_keywords:
-                if kw in line:
-                    importance = "high"
-                    break
+    # 3. 更新用户画像（城市经地理 API 验证后才收录）
+    _update_profile(memory, user_query, assistant_reply, cities=payload["cities"])
+    save_memory(memory, force_export=True)
 
-            add_fact(memory, line, category=category, importance=importance, source="auto_extract")
-
-        # 更新用户画像
-        _update_profile(memory, user_query, assistant_reply)
-
-    except Exception as e:
-        print(f"[Memory] 自动提取失败: {e}")
-
-def _update_profile(memory: dict, user_query: str, assistant_reply: str):
-    """根据对话更新用户画像"""
+def _update_profile(memory: dict, user_query: str, assistant_reply: str, cities: list = None):
     profile = memory.get("user_profile", {})
+    q = user_query or ""
 
-    # 提取城市
-    cities = re.findall(r'[一-龥]{2,6}', user_query)
-    for city in cities:
-        if len(city) >= 2 and city not in profile.get("favorite_cities", []):
-            # 排除常见非城市词
-            skip_words = {"今天", "明天", "昨天", "天气", "怎么样", "如何", "查询", "穿衣",
-                          "建议", "预报", "空气", "质量", "指数", "日出", "日落", "预警"}
-            if city not in skip_words:
-                favs = profile.setdefault("favorite_cities", [])
-                if city not in favs and len(favs) < 20:
-                    favs.append(city)
+    # 城市只收录 LLM 识别、且经地理 API 验证为真实存在的标准城市
+    favs = profile.setdefault("favorite_cities", [])
+    for city in (cities or []):
+        city = city.strip().rstrip("市")
+        if len(city) < 2 or city in favs or len(favs) >= 15:
+            continue
+        # 过滤明显非城市词
+        if any(w in city for w in ("我", "你", "帮", "想", "去", "说", "规划", "怎么", "什么",
+                                   "大学", "读书", "体育", "中心", "校区", "附近", "天气", "攻略")):
+            continue
+        if len(city) > 4:
+            continue
+        try:
+            if _get_location_id(city):
+                favs.append(city)
+        except Exception:
+            continue
 
-    # 提取不喜欢的天气
-    if "不喜欢" in user_query or "讨厌" in user_query:
+    # 用户主动声明家乡 / 常住
+    if not profile.get("home_city"):
+        m = re.search(r"(?:老家|家乡|我住|住在|居住在|我在)(?:是|在)?([\u4e00-\u9fff]{2,6})", q)
+        if m:
+            city = m.group(1).rstrip("的人市")
+            try:
+                if len(city) >= 2 and _get_location_id(city):
+                    profile["home_city"] = city
+            except Exception:
+                pass
+
+    # 体质偏好（明确声明）
+    if "怕热" in q:
+        profile["clothing_preference"] = "heat_sensitive"
+    elif "怕冷" in q:
+        profile["clothing_preference"] = "cold_sensitive"
+
+    if "不喜欢" in q or "讨厌" in q:
         for w in ["雨", "雪", "风", "热", "冷", "雾霾", "沙尘"]:
-            if w in user_query:
+            if w in q:
                 profile.setdefault("disliked_weather", [])
                 if w not in profile["disliked_weather"]:
                     profile["disliked_weather"].append(w)
 
-    # 提取活动
     activity_keywords = {"跑步": "跑步", "健身": "健身", "爬山": "爬山", "游泳": "游泳",
                          "骑行": "骑行", "露营": "露营", "徒步": "徒步", "钓鱼": "钓鱼",
                          "打球": "打球", "散步": "散步", "瑜伽": "瑜伽"}
     for kw, act in activity_keywords.items():
-        if kw in user_query:
+        if kw in q:
             profile.setdefault("activities", [])
             if act not in profile["activities"]:
                 profile["activities"].append(act)
 
+    # 常查城市上限裁剪
+    profile["favorite_cities"] = favs[:15]
     memory["user_profile"] = profile
 
 def _export_memory_md(memory: dict):
-    """导出为人类可读的 Markdown 文件"""
     lines = ["# 🧠 天机 · 记忆库\n"]
     lines.append(f"> 最后更新: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
 
-    # 用户画像
     profile = memory.get("user_profile", {})
     lines.append("## 👤 用户画像\n")
     if profile.get("name"):
@@ -333,11 +628,9 @@ def _export_memory_md(memory: dict):
         lines.append(f"- **备注**: {profile['personality_notes']}")
     lines.append("")
 
-    # 事实记忆
     facts = memory.get("facts", [])
     if facts:
         lines.append("## 📝 记忆事实\n")
-        # 按类别分组
         categories = {}
         for f in facts:
             cat = f.get("category", "general")
@@ -355,7 +648,6 @@ def _export_memory_md(memory: dict):
                 lines.append(f"- {imp} {f['content']} `[{time_str}]`")
             lines.append("")
 
-    # 最近对话
     convs = memory.get("conversations", [])
     if convs:
         lines.append("## 💬 最近对话摘要\n")
@@ -364,7 +656,6 @@ def _export_memory_md(memory: dict):
             lines.append(f"- **[{time_str}]** {c.get('summary', '无摘要')}")
         lines.append("")
 
-    # 统计
     lines.append("## 📊 统计\n")
     lines.append(f"- 事实总数: {len(facts)}")
     lines.append(f"- 对话总数: {len(convs)}")
@@ -375,7 +666,6 @@ def _export_memory_md(memory: dict):
         f.write("\n".join(lines))
 
 def update_query_history(memory: dict, user_query: str, cities: list):
-    """更新查询历史"""
     memory.setdefault("query_history", []).append({
         "time": datetime.now().isoformat(),
         "query": user_query,
@@ -383,49 +673,11 @@ def update_query_history(memory: dict, user_query: str, cities: list):
     })
     memory["query_history"] = memory["query_history"][-100:]
 
-def record_conversation(memory: dict, user_query: str, assistant_reply: str, tool_calls: list):
-    """记录一次完整对话"""
-    # 用 LLM 生成对话摘要
-    try:
-        summary_prompt = f"""用一句话（20字以内）概括这次对话的核心内容。
-
-用户: {user_query[:200]}
-回复: {assistant_reply[:300]}
-
-输出格式: 直接输出摘要句子，不要前缀。"""
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[{"role": "user", "content": summary_prompt}],
-            max_tokens=60,
-            temperature=0.1
-        )
-        summary = response.choices[0].message.content.strip()
-    except Exception:
-        summary = user_query[:30]
-
-    # 收集涉及的工具
-    tools_used = [tc.get("name", "") for tc in (tool_calls or [])]
-
-    conv = {
-        "time": datetime.now().isoformat(),
-        "user_query": user_query[:200],
-        "summary": summary,
-        "tools_used": tools_used,
-        "cities_mentioned": [tc.get("result", {}).get("city", "") for tc in (tool_calls or []) if tc.get("result", {}).get("city")]
-    }
-    memory.setdefault("conversations", []).append(conv)
-    # 保留最近 200 条
-    memory["conversations"] = memory["conversations"][-200:]
-    save_memory(memory)
-
 # ================= 工具缓存 =================
-import time as _time
-
-_tool_cache = {}  # key → {"data": ..., "expire": timestamp}
-CACHE_TTL = 600   # 缓存有效期 10 分钟
+_tool_cache = {}
+CACHE_TTL = 600
 
 def _cache_get(key: str):
-    """获取缓存，过期返回 None"""
     item = _tool_cache.get(key)
     if item and _time.time() < item["expire"]:
         return item["data"]
@@ -433,21 +685,20 @@ def _cache_get(key: str):
     return None
 
 def _cache_set(key: str, data):
-    """写入缓存"""
     _tool_cache[key] = {"data": data, "expire": _time.time() + CACHE_TTL}
 
-def _cache_key(func_name: str, *args) -> str:
-    """生成缓存 key"""
-    return f"{func_name}:{':'.join(str(a) for a in args)}"
+# ================= 工具层（LangChain @tool） =================
 
-# ================= 工具层 =================
+# 经纬度坐标格式（支持负值，覆盖境外坐标）
+_COORD_RE = re.compile(r"^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$")
+
 def _get_location_id(city: str) -> dict:
     cached = _cache_get(f"geo:{city}")
     if cached:
         return cached
     host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
     geo_url = f"https://{host}/geo/v2/city/lookup?location={city}&key={QWEATHER_API_KEY}"
-    geo_res = requests.get(geo_url, timeout=10).json()
+    geo_res = _http_get(geo_url).json()
     if geo_res.get("code") != "200":
         return None
     locations = geo_res.get("location", [])
@@ -458,7 +709,9 @@ def _get_location_id(city: str) -> dict:
     _cache_set(f"geo:{city}", result)
     return result
 
+@tool
 def get_weather(city: str) -> str:
+    """获取指定城市的当前实时天气。参数: city - 城市名称"""
     try:
         cached = _cache_get(f"get_weather:{city}")
         if cached:
@@ -468,7 +721,7 @@ def get_weather(city: str) -> str:
             return json.dumps({"error": f"未找到城市【{city}】"}, ensure_ascii=False)
         host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
         url = f"https://{host}/v7/weather/now?location={loc['id']}&key={QWEATHER_API_KEY}"
-        res = requests.get(url, timeout=10).json()
+        res = _http_get(url).json()
         if res.get("code") != "200":
             return json.dumps({"error": f"天气API异常，状态码: {res.get('code')}"}, ensure_ascii=False)
         now = res["now"]
@@ -484,7 +737,9 @@ def get_weather(city: str) -> str:
     except Exception as e:
         return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
 
+@tool
 def get_forecast(city: str, days: int = 3) -> str:
+    """获取指定城市未来1-3天的天气预报。参数: city - 城市名称, days - 天数(默认3)"""
     try:
         cached = _cache_get(f"get_forecast:{city}:{days}")
         if cached:
@@ -494,7 +749,7 @@ def get_forecast(city: str, days: int = 3) -> str:
             return json.dumps({"error": f"未找到城市【{city}】"}, ensure_ascii=False)
         host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
         url = f"https://{host}/v7/weather/3d?location={loc['id']}&key={QWEATHER_API_KEY}"
-        res = requests.get(url, timeout=10).json()
+        res = _http_get(url).json()
         if res.get("code") != "200":
             return json.dumps({"error": f"预报API异常，状态码: {res.get('code')}"}, ensure_ascii=False)
         forecast_list = []
@@ -511,14 +766,15 @@ def get_forecast(city: str, days: int = 3) -> str:
     except Exception as e:
         return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
 
+@tool
 def get_air_quality(city: str) -> str:
-    """使用 aqicn.org 免费 API 获取空气质量"""
+    """获取指定城市的实时空气质量数据（AQI、PM2.5等）。参数: city - 城市名称"""
     try:
         cached = _cache_get(f"get_air_quality:{city}")
         if cached:
             return cached
         url = f"https://api.waqi.info/feed/{city}/?token={AQICN_TOKEN}"
-        res = requests.get(url, timeout=10).json()
+        res = _http_get(url).json()
         if res.get("status") != "ok":
             return json.dumps({"error": f"空气质量查询失败: {res.get('data', '未知错误')}"}, ensure_ascii=False)
         d = res["data"]
@@ -526,7 +782,7 @@ def get_air_quality(city: str) -> str:
         data = {
             "city": d.get("city", {}).get("name", city),
             "aqi": d.get("aqi"),
-            "category": d.get("level", ""),  # aqicn 没有直接的 level 字段
+            "category": d.get("level", ""),
             "pm2_5": iaqi.get("pm25", {}).get("v"),
             "pm10": iaqi.get("pm10", {}).get("v"),
             "so2": iaqi.get("so2", {}).get("v"),
@@ -534,7 +790,6 @@ def get_air_quality(city: str) -> str:
             "o3": iaqi.get("o3", {}).get("v"),
             "co": iaqi.get("co", {}).get("v")
         }
-        # 根据 AQI 值推算等级
         aqi = data["aqi"]
         if aqi is not None:
             if aqi <= 50: data["category"] = "优"
@@ -549,12 +804,12 @@ def get_air_quality(city: str) -> str:
     except Exception as e:
         return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
 
-def suggest_clothing(temperature: str, weather: str) -> str:
+def _single_day_clothing(temperature: str, weather: str, city: str = "", date: str = "") -> dict:
+    """单天穿衣建议（内部使用）"""
     try:
-        temp_num = int(temperature.replace("°C", "").replace("°", "").strip())
+        temp_num = int(str(temperature).replace("°C", "").replace("°", "").strip())
     except (ValueError, AttributeError):
         temp_num = 20
-    clothes = []
     if temp_num <= 0:
         clothes = ["厚羽绒服", "保暖内衣", "围巾", "手套", "帽子", "厚靴"]
         advice = "天气严寒，务必做好全身保暖！"
@@ -580,9 +835,53 @@ def suggest_clothing(temperature: str, weather: str) -> str:
         clothes.append("防风外套")
         advice += "注意防风！"
     data = {"temperature": temperature, "weather": weather, "recommended_clothes": clothes, "advice": advice}
-    return json.dumps(data, ensure_ascii=False)
+    if city:
+        data["city"] = city
+    if date:
+        data["date"] = date
+    return data
 
+@tool
+def suggest_clothing(city: str = "", temperature: str = "", weather: str = "", days: int = 1) -> str:
+    """穿衣建议。参数: city - 城市名(传入则自动查预报，推荐), temperature - 温度(如'25°C'，不传city时必填), weather - 天气状况(不传city时必填), days - 天数(默认1; >1时输出多日逐天规划)"""
+    if city:
+        try:
+            days = max(1, min(int(days or 1), 3))
+        except (ValueError, TypeError):
+            days = 1
+        forecast_json = get_forecast.invoke({"city": city, "days": days})
+        forecast_data = json.loads(forecast_json)
+        if "error" in forecast_data:
+            return forecast_json
+        forecast = forecast_data.get("forecast", [])
+        if days > 1:
+            plan = []
+            for day in forecast:
+                temp_max = int(day["temp_max"].replace("°C", ""))
+                temp_min = int(day["temp_min"].replace("°C", ""))
+                avg_temp = (temp_max + temp_min) // 2
+                item = _single_day_clothing(f"{avg_temp}°C", day["weather_day"])
+                plan.append({
+                    "date": day["date"],
+                    "weather": day["weather_day"],
+                    "temp_range": f"{day['temp_min']} ~ {day['temp_max']}",
+                    "clothes": item["recommended_clothes"]
+                })
+            return json.dumps({"city": forecast_data["city"], "days": len(plan), "plan": plan}, ensure_ascii=False)
+        if forecast:
+            day = forecast[0]
+            return json.dumps(
+                _single_day_clothing(day["temp_max"], day["weather_day"],
+                                     city=forecast_data["city"], date=day["date"]),
+                ensure_ascii=False)
+    # 直接温度模式（无城市）
+    if not temperature:
+        return json.dumps({"error": "请提供城市名，或直接提供温度和天气状况"}, ensure_ascii=False)
+    return json.dumps(_single_day_clothing(temperature, weather or ""), ensure_ascii=False)
+
+@tool
 def get_life_index(city: str) -> str:
+    """获取生活指数（运动、紫外线、洗车、旅游、过敏、感冒）。参数: city - 城市名称"""
     try:
         cached = _cache_get(f"get_life_index:{city}")
         if cached:
@@ -592,7 +891,7 @@ def get_life_index(city: str) -> str:
             return json.dumps({"error": f"未找到城市【{city}】"}, ensure_ascii=False)
         host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
         url = f"https://{host}/v7/indices/1d?type=1,2,3,4,5,9&location={loc['id']}&key={QWEATHER_API_KEY}"
-        res = requests.get(url, timeout=10).json()
+        res = _http_get(url).json()
         if res.get("code") != "200":
             return json.dumps({"error": f"生活指数API异常，状态码: {res.get('code')}"}, ensure_ascii=False)
         indices = {}
@@ -606,125 +905,82 @@ def get_life_index(city: str) -> str:
     except Exception as e:
         return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
 
-def get_sun_rise_set(city: str) -> str:
-    try:
-        cached = _cache_get(f"get_sun_rise_set:{city}")
-        if cached:
-            return cached
-        loc = _get_location_id(city)
-        if not loc:
-            return json.dumps({"error": f"未找到城市【{city}】"}, ensure_ascii=False)
-        host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
-        url = f"https://{host}/v7/astronomy/sun?location={loc['id']}&key={QWEATHER_API_KEY}"
-        res = requests.get(url, timeout=10).json()
-        if res.get("code") != "200":
-            return json.dumps({"error": f"天文API异常，状态码: {res.get('code')}"}, ensure_ascii=False)
-        today = res.get("weatherDaily", {})
-        data = {"city": loc["name"], "sunrise": today.get("sunrise", ""), "sunset": today.get("sunset", "")}
-        result = json.dumps(data, ensure_ascii=False)
-        _cache_set(f"get_sun_rise_set:{city}", result)
-        return result
-    except Exception as e:
-        return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
-
-def compare_cities(cities: str) -> str:
-    try:
-        city_list = [c.strip() for c in cities.split(",") if c.strip()][:5]
-        if not city_list:
-            return json.dumps({"error": "请提供至少一个城市名称"}, ensure_ascii=False)
-        results = []
-        host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
-        for city in city_list:
-            loc = _get_location_id(city)
-            if not loc:
-                results.append({"city": city, "error": "未找到该城市"})
-                continue
-            url = f"https://{host}/v7/weather/now?location={loc['id']}&key={QWEATHER_API_KEY}"
-            res = requests.get(url, timeout=10).json()
-            if res.get("code") != "200":
-                results.append({"city": city, "error": "API异常"})
-                continue
-            now = res["now"]
-            results.append({
-                "city": loc["name"], "temperature": f"{now['temp']}°C",
-                "feels_like": f"{now['feelsLike']}°C", "weather": now["text"],
-                "humidity": f"{now['humidity']}%", "wind_dir": now["windDir"],
-                "wind_scale": f"{now['windScale']}级"
-            })
-        return json.dumps({"comparison": results}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
-
-def get_weather_warning(city: str) -> str:
+def _warning_for_city(city: str) -> dict:
+    """查询单个城市的天气预警（内部使用），返回结构化 dict"""
     try:
         cached = _cache_get(f"get_weather_warning:{city}")
         if cached:
-            return cached
+            return json.loads(cached)
         loc = _get_location_id(city)
         if not loc:
-            return json.dumps({"error": f"未找到城市【{city}】"}, ensure_ascii=False)
+            return {"error": f"未找到城市【{city}】"}
         host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
         url = f"https://{host}/v7/warning/now?location={loc['id']}&key={QWEATHER_API_KEY}"
-        res = requests.get(url, timeout=10).json()
+        res = _http_get(url).json()
         if res.get("code") != "200":
-            return json.dumps({"error": f"预警API异常，状态码: {res.get('code')}"}, ensure_ascii=False)
+            return {"error": f"预警API异常，状态码: {res.get('code')}"}
         warnings = []
         for item in res.get("warning", []):
             warnings.append({"title": item.get("title", ""), "level": item.get("level", ""), "text": item.get("text", "")})
-        result = json.dumps({"city": loc["name"], "has_warning": len(warnings) > 0, "warnings": warnings}, ensure_ascii=False)
-        _cache_set(f"get_weather_warning:{city}", result)
-        return result
+        data = {"city": loc["name"], "has_warning": len(warnings) > 0, "warnings": warnings}
+        _cache_set(f"get_weather_warning:{city}", json.dumps(data, ensure_ascii=False))
+        return data
     except Exception as e:
-        return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
+        return {"error": f"请求异常: {str(e)}"}
 
-def get_holiday_weather(city: str) -> str:
-    try:
-        cached = _cache_get(f"get_holiday_weather:{city}")
-        if cached:
-            return cached
-        loc = _get_location_id(city)
-        if not loc:
-            return json.dumps({"error": f"未找到城市【{city}】"}, ensure_ascii=False)
-        host = QWEATHER_HOST.replace("https://", "").replace("http://", "").strip(" /[]")
-        url = f"https://{host}/v7/weather/7d?location={loc['id']}&key={QWEATHER_API_KEY}"
-        res = requests.get(url, timeout=10).json()
-        if res.get("code") != "200":
-            return json.dumps({"error": f"预报API异常，状态码: {res.get('code')}"}, ensure_ascii=False)
-        forecast = []
-        for day in res.get("daily", []):
-            forecast.append({
-                "date": day["fxDate"], "weather_day": day["textDay"],
-                "weather_night": day["textNight"], "temp_max": f"{day['tempMax']}°C",
-                "temp_min": f"{day['tempMin']}°C", "humidity": f"{day['humidity']}%"
-            })
-        weather_count = {}
-        for f in forecast:
-            weather_count[f["weather_day"]] = weather_count.get(f["weather_day"], 0) + 1
-        trend = max(weather_count, key=weather_count.get) if weather_count else "未知"
-        result = json.dumps({"city": loc["name"], "forecast": forecast, "weather_trend": f"未来{len(forecast)}天以{trend}为主"}, ensure_ascii=False)
-        _cache_set(f"get_holiday_weather:{city}", result)
-        return result
-    except Exception as e:
-        return json.dumps({"error": f"请求异常: {str(e)}"}, ensure_ascii=False)
+@tool
+def get_weather_warning(cities: str) -> str:
+    """获取一个或多个城市的天气预警。参数: cities - 城市名(多个城市用逗号分隔，最多5个)"""
+    city_list = [c.strip() for c in cities.split(",") if c.strip()][:5]
+    if not city_list:
+        return json.dumps({"error": "请提供城市名称"}, ensure_ascii=False)
+    # 单城市保持简洁结构
+    if len(city_list) == 1:
+        return json.dumps(_warning_for_city(city_list[0]), ensure_ascii=False)
+    results = []
+    for city in city_list:
+        data = _warning_for_city(city)
+        if "error" in data:
+            results.append({"city": city, "has_warning": False, "error": data["error"]})
+        else:
+            results.append(data)
+    all_warnings = any(r.get("has_warning") for r in results)
+    return json.dumps({"checked_cities": city_list, "has_any_warning": all_warnings, "results": results}, ensure_ascii=False)
 
 # ================= 旅行工具（高德地图 API） =================
-def search_pois(city: str, keyword: str, types: str = "") -> str:
-    """搜索城市中的景点、餐厅、酒店等 POI 信息"""
+_PLACE_CATEGORIES = {
+    "景点": {"types": "110000", "default_kw": "景点", "aliases": ("scenic", "景区", "旅游")},
+    "美食": {"types": "050000", "default_kw": "美食", "aliases": ("food", "餐厅", "小吃")},
+    "住宿": {"types": "100000", "default_kw": "酒店", "aliases": ("hotel", "酒店", "民宿")},
+    "通用": {"types": "", "default_kw": "", "aliases": ("general", "poi", "地点")},
+}
+
+@tool
+def search_places(city: str, category: str = "通用", keyword: str = "") -> str:
+    """搜索城市中的地点。参数: city - 城市名, category - 类别('景点'/'美食'/'住宿'/'通用'), keyword - 搜索关键词(可选，如'火锅'/'民宿'/'西湖')"""
     if not GAODE_API_KEY:
         return json.dumps({"error": "高德地图 API Key 未配置"}, ensure_ascii=False)
+    # 类别归一化（兼容英文别名）
+    cat = "通用"
+    for name, cfg in _PLACE_CATEGORIES.items():
+        if category == name or category.lower() in cfg["aliases"]:
+            cat = name
+            break
+    cfg = _PLACE_CATEGORIES[cat]
+    kw = keyword.strip() or cfg["default_kw"] or "热门地点"
     try:
         url = f"https://restapi.amap.com/v3/place/text"
         params = {
             "key": GAODE_API_KEY,
-            "keywords": keyword,
+            "keywords": kw,
             "city": city,
             "output": "json",
-            "offset": 10,
+            "offset": 15,
             "extensions": "all"
         }
-        if types:
-            params["types"] = types
-        res = requests.get(url, params=params, timeout=10).json()
+        if cfg["types"]:
+            params["types"] = cfg["types"]
+        res = _http_get(url, params=params).json()
         if res.get("status") != "1":
             return json.dumps({"error": f"搜索失败: {res.get('info', '未知错误')}"}, ensure_ascii=False)
         pois = []
@@ -739,15 +995,46 @@ def search_pois(city: str, keyword: str, types: str = "") -> str:
                 "cost": p.get("biz_ext", {}).get("cost", ""),
                 "photos": len(p.get("photos", []))
             })
-        return json.dumps({"city": city, "keyword": keyword, "count": len(pois), "pois": pois}, ensure_ascii=False)
+        return json.dumps({"city": city, "category": cat, "keyword": kw, "count": len(pois), "pois": pois}, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"error": f"搜索异常: {str(e)}"}, ensure_ascii=False)
 
+def _geocode(address: str) -> dict:
+    """地理编码（内部使用）：地址 → {location, formatted_address}，失败返回 {}"""
+    if not GAODE_API_KEY:
+        return {}
+    try:
+        url = "https://restapi.amap.com/v3/geocode/geo"
+        params = {"key": GAODE_API_KEY, "address": address, "output": "json"}
+        res = _http_get(url, params=params).json()
+        if res.get("status") != "1" or not res.get("geocodes"):
+            return {}
+        geo = res["geocodes"][0]
+        return {"location": geo.get("location", ""), "formatted_address": geo.get("formatted_address", "")}
+    except Exception:
+        return {}
+
+
+def _resolve_coords(place: str):
+    """把地名/地址解析为 'lon,lat' 坐标；已是坐标格式则原样返回。失败返回 None"""
+    if _COORD_RE.match(place):
+        return place
+    return _geocode(place).get("location") or None
+
+@tool
 def get_travel_route(origin_city: str, dest_city: str, mode: str = "drive") -> str:
-    """获取两个城市之间的出行路线"""
+    """获取两地之间的出行路线。参数: origin_city - 出发地(城市/地址/坐标), dest_city - 目的地(城市/地址/坐标), mode - 出行方式(drive/transit/walk/bike)"""
     if not GAODE_API_KEY:
         return json.dumps({"error": "高德地图 API Key 未配置"}, ensure_ascii=False)
     try:
+        # 高德路径规划 API 要求经纬度坐标，城市名需先地理编码
+        origin = _resolve_coords(origin_city)
+        dest = _resolve_coords(dest_city)
+        if not origin:
+            return json.dumps({"error": f"无法解析出发地【{origin_city}】的坐标"}, ensure_ascii=False)
+        if not dest:
+            return json.dumps({"error": f"无法解析目的地【{dest_city}】的坐标"}, ensure_ascii=False)
+
         url = "https://restapi.amap.com/v3/direction/transit/integrated"
         if mode == "drive":
             url = "https://restapi.amap.com/v3/direction/driving"
@@ -756,32 +1043,38 @@ def get_travel_route(origin_city: str, dest_city: str, mode: str = "drive") -> s
         elif mode == "bike":
             url = "https://restapi.amap.com/v3/direction/bicycling"
 
-        params = {"key": GAODE_API_KEY, "origin": origin_city, "destination": dest_city, "output": "json"}
+        params = {"key": GAODE_API_KEY, "origin": origin, "destination": dest, "output": "json"}
         if mode == "transit":
             params["city"] = origin_city
 
-        res = requests.get(url, params=params, timeout=10).json()
+        res = _http_get(url, params=params).json()
         if res.get("status") != "1":
             return json.dumps({"error": f"路线规划失败: {res.get('info', '未知错误')}"}, ensure_ascii=False)
 
         route = res.get("route", {})
-        if mode == "drive":
+        base = {
+            "origin": origin_city, "destination": dest_city, "mode": mode,
+            "origin_coords": origin, "dest_coords": dest,
+        }
+        if mode in ("drive", "walk", "bike"):
             paths = route.get("paths", [])
             if paths:
                 p = paths[0]
-                return json.dumps({
-                    "origin": origin_city, "destination": dest_city,
+                result = {
+                    **base,
                     "distance": f"{int(p.get('distance', 0)) / 1000:.1f}km",
                     "duration": f"{int(p.get('duration', 0)) / 60:.0f}分钟",
-                    "tolls": f"{p.get('tolls', 0)}元",
-                    "strategy": p.get("strategy", "")
-                }, ensure_ascii=False)
+                }
+                if mode == "drive":
+                    result["tolls"] = f"{p.get('tolls', 0)}元"
+                    result["strategy"] = p.get("strategy", "")
+                return json.dumps(result, ensure_ascii=False)
         elif mode == "transit":
             paths = route.get("transits", [])
             if paths:
                 p = paths[0]
                 return json.dumps({
-                    "origin": origin_city, "destination": dest_city,
+                    **base,
                     "distance": f"{int(p.get('distance', 0)) / 1000:.1f}km",
                     "duration": f"{int(p.get('duration', 0)) / 60:.0f}分钟",
                     "cost": f"{p.get('cost', 0)}元",
@@ -791,41 +1084,275 @@ def get_travel_route(origin_city: str, dest_city: str, mode: str = "drive") -> s
     except Exception as e:
         return json.dumps({"error": f"路线规划异常: {str(e)}"}, ensure_ascii=False)
 
-def search_food(city: str, keyword: str = "美食") -> str:
-    """搜索城市中的美食推荐"""
-    return search_pois(city, keyword, "050000")
-
-def search_scenic(city: str) -> str:
-    """搜索城市中的热门景点"""
-    return search_pois(city, "景点", "110000")
-
-def get_geocode(address: str) -> str:
-    """地理编码：将地址转换为经纬度坐标"""
+@tool
+def get_nearby(location: str, keyword: str = "药店", radius: int = 1000) -> str:
+    """搜索指定位置周边的设施（药店/厕所/ATM/便利店等）。参数: location - 经纬度坐标(格式:'经度,纬度') 或 地址, keyword - 搜索关键词, radius - 搜索半径(米，默认1000)"""
     if not GAODE_API_KEY:
         return json.dumps({"error": "高德地图 API Key 未配置"}, ensure_ascii=False)
     try:
-        url = "https://restapi.amap.com/v3/geocode/geo"
-        params = {"key": GAODE_API_KEY, "address": address, "output": "json"}
-        res = requests.get(url, params=params, timeout=10).json()
-        if res.get("status") != "1" or not res.get("geocodes"):
-            return json.dumps({"error": "地理编码失败"}, ensure_ascii=False)
-        geo = res["geocodes"][0]
+        # 如果不是坐标格式，先地理编码
+        if not _COORD_RE.match(location):
+            geo_data = _geocode(location)
+            if not geo_data.get("location"):
+                return json.dumps({"error": f"无法解析地址【{location}】"}, ensure_ascii=False)
+            location = geo_data["location"]
+
+        url = "https://restapi.amap.com/v3/place/around"
+        params = {
+            "key": GAODE_API_KEY,
+            "location": location,
+            "keywords": keyword,
+            "radius": radius,
+            "output": "json",
+            "offset": 15,
+            "extensions": "all"
+        }
+        res = _http_get(url, params=params).json()
+        if res.get("status") != "1":
+            return json.dumps({"error": f"搜索失败: {res.get('info', '未知错误')}"}, ensure_ascii=False)
+        pois = []
+        for p in res.get("pois", [])[:10]:
+            pois.append({
+                "name": p.get("name", ""),
+                "address": p.get("address", ""),
+                "distance": f"{p.get('distance', '')}米",
+                "type": p.get("type", ""),
+                "tel": p.get("tel", ""),
+                "location": p.get("location", "")
+            })
+        return json.dumps({"keyword": keyword, "radius": f"{radius}米", "count": len(pois), "pois": pois}, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"error": f"搜索异常: {str(e)}"}, ensure_ascii=False)
+
+def _parse_amap_cost(raw) -> float | None:
+    """解析高德 biz_ext.cost，如 '128' / '128.0元' / '100-200' → 取中值"""
+    if raw is None or raw == "":
+        return None
+    s = str(raw).replace("元", "").replace("￥", "").replace("¥", "").strip()
+    if not s or s in ("[]", "{}", "无"):
+        return None
+    # 区间取中值
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*[-~～到至]\s*(\d+(?:\.\d+)?)$", s)
+    if m:
+        return (float(m.group(1)) + float(m.group(2))) / 2
+    m = re.search(r"(\d+(?:\.\d+)?)", s)
+    if m:
+        val = float(m.group(1))
+        return val if val > 0 else None
+    return None
+
+
+def _median(nums: list) -> float | None:
+    if not nums:
+        return None
+    arr = sorted(nums)
+    n = len(arr)
+    mid = n // 2
+    return arr[mid] if n % 2 else (arr[mid - 1] + arr[mid]) / 2
+
+
+def _sample_poi_costs(city: str, category: str, keyword: str = "") -> dict:
+    """从高德 POI 抽样价格：返回 {median, samples, count_with_price, names, all_names}"""
+    try:
+        raw = search_places.invoke({"city": city, "category": category, "keyword": keyword})
+        data = json.loads(raw)
+        if data.get("error"):
+            return {"median": None, "samples": [], "count_with_price": 0, "names": [], "all_names": []}
+        costs, names, all_names = [], [], []
+        for p in data.get("pois", []):
+            nm = p.get("name", "")
+            if nm:
+                all_names.append({"name": nm, "rating": p.get("rating", ""), "address": p.get("address", "")})
+            c = _parse_amap_cost(p.get("cost"))
+            if c is not None:
+                costs.append(c)
+                names.append({"name": nm, "cost": c, "rating": p.get("rating", "")})
+        return {
+            "median": _median(costs),
+            "samples": costs,
+            "count_with_price": len(costs),
+            "names": names[:5],
+            "all_names": all_names[:5],
+        }
+    except Exception:
+        return {"median": None, "samples": [], "count_with_price": 0, "names": [], "all_names": []}
+
+
+@tool
+def estimate_budget(days: int, city: str, people: int = 1, level: str = "normal") -> str:
+    """估算旅行预算。餐饮优先用高德餐厅人均中位数；住宿因高德常无房价字段，用经验模板并附真实酒店名参考。结果仅为估算，非实时订房/订票报价。
+    参数: days - 天数, city - 城市名, people - 人数(默认1), level - 消费水平('budget经济'/'normal适中'/'luxury豪华')"""
+    try:
+        days = max(1, min(int(days or 1), 14))
+        people = max(1, min(int(people or 1), 10))
+        if level not in ("budget", "normal", "luxury"):
+            level = "normal"
+
+        templates = {
+            "budget": {"住宿": 150, "餐饮": 80, "市内交通": 30, "门票": 50, "其他": 20},
+            "normal": {"住宿": 350, "餐饮": 150, "市内交通": 60, "门票": 80, "其他": 50},
+            "luxury": {"住宿": 800, "餐饮": 300, "市内交通": 150, "门票": 120, "其他": 100},
+        }
+        std = templates[level]
+        tier1 = ["北京", "上海", "广州", "深圳", "杭州", "成都", "重庆", "武汉", "南京", "西安", "苏州", "天津"]
+        tier2 = ["长沙", "青岛", "大连", "厦门", "宁波", "郑州", "合肥", "昆明", "福州", "贵阳", "哈尔滨", "长春"]
+        city_name = city.replace("市", "").replace("区", "").replace("县", "")
+        coeff = 1.2 if any(c in city_name for c in tier1) else (1.0 if any(c in city_name for c in tier2) else 0.8)
+
+        hotel_kw = {"budget": "经济型酒店", "normal": "酒店", "luxury": "豪华酒店"}[level]
+        food_kw = {"budget": "小吃", "normal": "美食", "luxury": "餐厅"}[level]
+        hotel_info = _sample_poi_costs(city, "住宿", hotel_kw)
+        food_info = _sample_poi_costs(city, "美食", food_kw)
+
+        nights = max(days - 1, 1)
+        detail = {}
+        sources = {}
+        used_poi = []
+
+        # 住宿：高德酒店 cost/lowest_price 经常为空 → 模板 + 真实店名参考
+        if hotel_info["median"]:
+            daily_hotel = int(round(hotel_info["median"]))
+            sources["住宿"] = "amap_poi"
+            used_poi.append("住宿")
+            detail["住宿"] = {
+                "每晚参考": f"{daily_hotel}元",
+                "晚数": nights,
+                "小计": f"{daily_hotel * nights}元",
+                "数据来源": f"高德POI标价中位数（{hotel_info['count_with_price']}家）",
+                "样例": hotel_info["names"],
+            }
+        else:
+            daily_hotel = int(std["住宿"] * coeff)
+            sources["住宿"] = "template"
+            detail["住宿"] = {
+                "每晚参考": f"{daily_hotel}元",
+                "晚数": nights,
+                "小计": f"{daily_hotel * nights}元",
+                "数据来源": "经验模板（高德该城酒店暂无标价字段）",
+                "参考酒店": hotel_info.get("all_names") or [],
+            }
+        lodging_total = daily_hotel * nights
+
+        # 餐饮：高德餐厅人均通常可用
+        if food_info["median"]:
+            daily_food = int(round(food_info["median"]))
+            sources["餐饮"] = "amap_poi"
+            used_poi.append("餐饮")
+            detail["餐饮"] = {
+                "每天参考": f"{daily_food}元",
+                "小计": f"{daily_food * days}元",
+                "数据来源": f"高德POI人均中位数（{food_info['count_with_price']}家）",
+                "样例": food_info["names"],
+            }
+        else:
+            daily_food = int(std["餐饮"] * coeff)
+            sources["餐饮"] = "template"
+            detail["餐饮"] = {
+                "每天参考": f"{daily_food}元",
+                "小计": f"{daily_food * days}元",
+                "数据来源": "经验模板",
+            }
+        food_total = daily_food * days
+
+        for item in ("市内交通", "门票", "其他"):
+            daily = int(std[item] * coeff)
+            sources[item] = "template"
+            detail[item] = {
+                "每天参考": f"{daily}元",
+                "小计": f"{daily * days}元",
+                "数据来源": "经验模板估算",
+            }
+
+        per_person = lodging_total + food_total + sum(
+            int(std[k] * coeff) * days for k in ("市内交通", "门票", "其他")
+        )
+        total = per_person * people
+
+        if used_poi:
+            tip = f"{'、'.join(used_poi)}已参考高德POI；其余为经验估算。估算参考，非实时订房/订票报价，不可作为下单依据"
+        else:
+            tip = "暂无足够 POI 标价，整体为经验估算。非实时订房/订票报价，不可作为下单依据"
+
         return json.dumps({
-            "address": address,
-            "location": geo.get("location", ""),
-            "formatted_address": geo.get("formatted_address", ""),
-            "level": geo.get("level", "")
+            "city": city,
+            "天数": days,
+            "晚数": nights,
+            "人数": people,
+            "消费水平": level,
+            "城市系数": coeff,
+            "费用明细_每人": detail,
+            "每人总费用": f"{per_person}元",
+            "总费用": f"{total}元",
+            "数据来源摘要": sources,
+            "disclaimer": "估算参考，非实时订房/订票报价；出行前请在订票/订房平台复核最新价格",
+            "提示": tip,
         }, ensure_ascii=False)
     except Exception as e:
-        return json.dumps({"error": f"编码异常: {str(e)}"}, ensure_ascii=False)
+        return json.dumps({"error": f"预算估算失败: {str(e)}"}, ensure_ascii=False)
+
+@tool
+def get_my_location() -> str:
+    """获取用户当前位置。优先申请浏览器实时定位；仅在定位失败时才用缓存/画像兜底。"""
+    cached = ""
+    source = ""
+    loc_file = os.path.join(MEMORY_DIR, ".user_location.json")
+    if os.path.exists(loc_file):
+        try:
+            with open(loc_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                cached = data.get("address", "") or ""
+                if cached:
+                    source = "saved"
+        except Exception:
+            pass
+    if not cached:
+        global session_memory
+        home = session_memory.get("user_profile", {}).get("home_city", "")
+        if home:
+            cached, source = home, "profile"
+        else:
+            favs = session_memory.get("user_profile", {}).get("favorite_cities", [])
+            if favs:
+                cached, source = favs[0], "favorite"
+    # 始终申请实时定位；cached_address 仅供前端定位失败时兜底展示
+    return json.dumps({
+        "need_location": True,
+        "cached_address": cached,
+        "cached_source": source,
+        "message": "正在申请获取你的实时位置，请允许浏览器定位权限"
+    }, ensure_ascii=False)
+
+@tool
+def get_current_time() -> str:
+    """获取当前日期和时间"""
+    now = datetime.now()
+    weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']
+    data = {
+        "date": now.strftime("%Y年%m月%d日"),
+        "time": now.strftime("%H:%M:%S"),
+        "weekday": weekdays[now.weekday()],
+        "timestamp": now.isoformat()
+    }
+    return json.dumps(data, ensure_ascii=False)
+
+@tool
+def save_my_location(address: str) -> str:
+    """保存用户定位信息。参数: address - 地址"""
+    loc_file = os.path.join(MEMORY_DIR, ".user_location.json")
+    with open(loc_file, "w", encoding="utf-8") as f:
+        json.dump({"address": address, "time": datetime.now().isoformat()}, f, ensure_ascii=False)
+    return json.dumps({"status": "saved", "address": address}, ensure_ascii=False)
+
+@tool
 def save_memory_fact(content: str, category: str = "general", importance: str = "medium") -> str:
-    """手动保存一条重要事实到记忆库"""
+    """手动保存一条重要事实到记忆库。参数: content - 事实内容, category - 分类, importance - 重要性"""
     global session_memory
     fact = add_fact(session_memory, content, category=category, importance=importance, source="manual")
     return json.dumps({"status": "saved", "fact_id": fact["id"], "content": fact["content"]}, ensure_ascii=False)
 
+@tool
 def search_memory_facts(query: str) -> str:
-    """搜索记忆库中的相关信息"""
+    """搜索记忆库中的相关信息。参数: query - 搜索关键词"""
     global session_memory
     results = search_memory(session_memory, query)
     if not results:
@@ -840,169 +1367,32 @@ def search_memory_facts(query: str) -> str:
         })
     return json.dumps({"results": items, "count": len(items)}, ensure_ascii=False)
 
-def get_user_profile() -> str:
-    """获取用户画像信息"""
-    global session_memory
-    profile = session_memory.get("user_profile", {})
-    return json.dumps(profile, ensure_ascii=False)
-
-def delete_memory_fact(fact_id: int) -> str:
-    """删除一条记忆事实"""
-    global session_memory
-    session_memory["facts"] = [f for f in session_memory["facts"] if f["id"] != fact_id]
-    save_memory(session_memory, rebuild_index=True)
-    return json.dumps({"status": "deleted", "fact_id": fact_id}, ensure_ascii=False)
-
-# ================= 新增工具 =================
-def plan_multi_day_clothing(city: str, days: int = 3) -> str:
-    """多日穿衣规划：获取未来多天预报，为每天生成穿衣建议"""
-    try:
-        # 获取预报
-        forecast_json = get_forecast(city, days=days)
-        forecast_data = json.loads(forecast_json)
-        if "error" in forecast_data:
-            return forecast_json
-
-        plan = []
-        for day in forecast_data.get("forecast", []):
-            temp_max = int(day["temp_max"].replace("°C", ""))
-            temp_min = int(day["temp_min"].replace("°C", ""))
-            avg_temp = (temp_max + temp_min) // 2
-            weather_day = day["weather_day"]
-
-            # 复用穿衣逻辑
-            clothes = []
-            if avg_temp <= 0:
-                clothes = ["厚羽绒服", "保暖内衣", "围巾", "手套"]
-            elif avg_temp <= 10:
-                clothes = ["厚外套", "毛衣", "保暖裤"]
-            elif avg_temp <= 20:
-                clothes = ["薄外套/卫衣", "长袖衬衫"]
-            elif avg_temp <= 28:
-                clothes = ["短袖/薄T恤", "短裤"]
-            else:
-                clothes = ["短袖", "短裤", "凉鞋"]
-
-            if "雨" in weather_day:
-                clothes.append("雨伞")
-            if "风" in day.get("wind_dir", ""):
-                clothes.append("防风外套")
-
-            plan.append({
-                "date": day["date"],
-                "weather": weather_day,
-                "temp_range": f"{day['temp_min']} ~ {day['temp_max']}",
-                "clothes": clothes
-            })
-
-        return json.dumps({"city": forecast_data["city"], "days": len(plan), "plan": plan}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"error": f"规划失败: {str(e)}"}, ensure_ascii=False)
-
-def check_weather_warnings(cities: str) -> str:
-    """批量检查多个城市的天气预警"""
-    try:
-        city_list = [c.strip() for c in cities.split(",") if c.strip()][:5]
-        if not city_list:
-            return json.dumps({"error": "请提供城市名称"}, ensure_ascii=False)
-        results = []
-        for city in city_list:
-            warning_json = get_weather_warning(city)
-            warning_data = json.loads(warning_json)
-            if "error" in warning_data:
-                results.append({"city": city, "has_warning": False, "error": warning_data["error"]})
-            else:
-                results.append(warning_data)
-        all_warnings = any(r.get("has_warning") for r in results)
-        return json.dumps({"checked_cities": city_list, "has_any_warning": all_warnings, "results": results}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps({"error": f"检查失败: {str(e)}"}, ensure_ascii=False)
-
-# ================= 工具注册表 =================
+# ================= 工具列表 =================
 TOOLS = [
-    {"type": "function", "function": {"name": "get_weather", "description": "获取指定城市的当前实时天气", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "城市名称"}}, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "get_forecast", "description": "获取指定城市未来1-3天的天气预报", "parameters": {"type": "object", "properties": {"city": {"type": "string"}, "days": {"type": "integer", "default": 3}}, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "get_air_quality", "description": "获取指定城市的实时空气质量数据", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "suggest_clothing", "description": "根据温度和天气给出穿衣建议", "parameters": {"type": "object", "properties": {"temperature": {"type": "string"}, "weather": {"type": "string"}}, "required": ["temperature", "weather"]}}},
-    {"type": "function", "function": {"name": "get_life_index", "description": "获取生活指数（运动、紫外线、洗车、旅游、过敏、感冒）", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "get_sun_rise_set", "description": "获取日出日落时间", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "compare_cities", "description": "对比多个城市的天气", "parameters": {"type": "object", "properties": {"cities": {"type": "string", "description": "逗号分隔的城市名"}}, "required": ["cities"]}}},
-    {"type": "function", "function": {"name": "get_weather_warning", "description": "获取天气预警信息", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "get_holiday_weather", "description": "获取未来7天天气趋势", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}},
-    # === 记忆管理工具 ===
-    {"type": "function", "function": {"name": "save_memory_fact", "description": "将重要信息保存到记忆库。当用户提到个人信息、偏好、计划时主动调用。", "parameters": {"type": "object", "properties": {
-        "content": {"type": "string", "description": "要记忆的事实内容"},
-        "category": {"type": "string", "enum": ["personal", "preference", "plan", "travel", "health", "work", "general"], "description": "类别"},
-        "importance": {"type": "string", "enum": ["high", "medium", "low"], "description": "重要程度"}
-    }, "required": ["content"]}}},
-    {"type": "function", "function": {"name": "search_memory_facts", "description": "搜索记忆库中的相关信息", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "搜索关键词"}}, "required": ["query"]}}},
-    {"type": "function", "function": {"name": "get_user_profile", "description": "获取用户的画像信息（常驻城市、偏好、活动等）", "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {"name": "delete_memory_fact", "description": "删除一条记忆事实", "parameters": {"type": "object", "properties": {"fact_id": {"type": "integer", "description": "事实ID"}}, "required": ["fact_id"]}}},
-    # === 新增工具 ===
-    {"type": "function", "function": {"name": "plan_multi_day_clothing", "description": "为用户规划未来多天的穿衣搭配，每天给出温度范围和穿衣建议", "parameters": {"type": "object", "properties": {
-        "city": {"type": "string", "description": "城市名称"},
-        "days": {"type": "integer", "description": "规划天数，默认3天", "default": 3}
-    }, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "check_weather_warnings", "description": "批量检查多个城市是否有天气预警（台风、暴雨、高温等）", "parameters": {"type": "object", "properties": {
-        "cities": {"type": "string", "description": "逗号分隔的城市名，如：佛山,广州,深圳"}
-    }, "required": ["cities"]}}},
-    # === 旅行工具 ===
-    {"type": "function", "function": {"name": "search_pois", "description": "搜索城市中的景点、餐厅、酒店等兴趣点", "parameters": {"type": "object", "properties": {
-        "city": {"type": "string", "description": "城市名称"},
-        "keyword": {"type": "string", "description": "搜索关键词，如：景点、美食、酒店、博物馆"},
-        "types": {"type": "string", "description": "POI类型编码，可选：110000景点 050000美食 100000酒店 060000购物 080000交通"}
-    }, "required": ["city", "keyword"]}}},
-    {"type": "function", "function": {"name": "search_scenic", "description": "搜索城市中的热门景点", "parameters": {"type": "object", "properties": {
-        "city": {"type": "string", "description": "城市名称"}
-    }, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "search_food", "description": "搜索城市中的美食推荐", "parameters": {"type": "object", "properties": {
-        "city": {"type": "string", "description": "城市名称"},
-        "keyword": {"type": "string", "description": "搜索关键词，默认'美食'，可指定如'火锅'、'小吃'"}
-    }, "required": ["city"]}}},
-    {"type": "function", "function": {"name": "get_travel_route", "description": "获取两个城市之间的出行路线（驾车/公交/步行）", "parameters": {"type": "object", "properties": {
-        "origin_city": {"type": "string", "description": "出发城市"},
-        "dest_city": {"type": "string", "description": "目的地城市"},
-        "mode": {"type": "string", "enum": ["drive", "transit", "walk", "bike"], "description": "出行方式", "default": "drive"}
-    }, "required": ["origin_city", "dest_city"]}}},
-    {"type": "function", "function": {"name": "get_geocode", "description": "地理编码：将地址/地名转换为经纬度坐标", "parameters": {"type": "object", "properties": {
-        "address": {"type": "string", "description": "地址或地名，如：北京市天安门"}
-    }, "required": ["address"]}}}
+    get_weather, get_forecast, get_air_quality, get_life_index,
+    get_weather_warning, suggest_clothing,
+    search_places, get_nearby, estimate_budget,
+    get_travel_route, get_current_time,
+    get_my_location, save_my_location, save_memory_fact, search_memory_facts,
 ]
-
-TOOL_MAP = {
-    "get_weather": get_weather, "get_forecast": get_forecast, "get_air_quality": get_air_quality,
-    "suggest_clothing": suggest_clothing, "get_life_index": get_life_index,
-    "get_sun_rise_set": get_sun_rise_set, "compare_cities": compare_cities,
-    "get_weather_warning": get_weather_warning, "get_holiday_weather": get_holiday_weather,
-    "save_memory_fact": save_memory_fact, "search_memory_facts": search_memory_facts,
-    "get_user_profile": get_user_profile, "delete_memory_fact": delete_memory_fact,
-    "plan_multi_day_clothing": plan_multi_day_clothing, "check_weather_warnings": check_weather_warnings,
-    "search_pois": search_pois, "search_scenic": search_scenic,
-    "search_food": search_food, "get_travel_route": get_travel_route,
-    "get_geocode": get_geocode
-}
 
 TOOL_EMOJIS = {
     "get_weather": "🌤️", "get_forecast": "📅", "get_air_quality": "🌬️",
-    "suggest_clothing": "👔", "get_life_index": "🏃", "get_sun_rise_set": "🌅",
-    "compare_cities": "📊", "get_weather_warning": "⚠️", "get_holiday_weather": "🎉",
+    "get_life_index": "🏃", "get_weather_warning": "⚠️",
+    "search_places": "📍", "get_travel_route": "🚗",
+    "get_current_time": "🕐", "get_my_location": "📍", "save_my_location": "💾",
     "save_memory_fact": "💾", "search_memory_facts": "🔍",
-    "get_user_profile": "👤", "delete_memory_fact": "🗑️",
-    "plan_multi_day_clothing": "👗", "check_weather_warnings": "🚨",
-    "search_pois": "📍", "search_scenic": "🏔️", "search_food": "🍜",
-    "get_travel_route": "🚗", "get_geocode": "📌"
+    "suggest_clothing": "👔", "get_nearby": "📍", "estimate_budget": "💰",
 }
 
 # ================= 会话管理系统 =================
 def _gen_session_id() -> str:
-    """生成会话 ID"""
     return datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + os.urandom(3).hex()
 
 def _session_file(session_id: str) -> str:
     return os.path.join(SESSIONS_DIR, f"{session_id}.json")
 
 def create_session() -> dict:
-    """创建新会话并写入文件"""
     sid = _gen_session_id()
     session = {
         "id": sid,
@@ -1016,7 +1406,6 @@ def create_session() -> dict:
     return session
 
 def load_session(session_id: str) -> dict:
-    """加载会话"""
     path = _session_file(session_id)
     if not os.path.exists(path):
         return None
@@ -1024,13 +1413,11 @@ def load_session(session_id: str) -> dict:
         return json.load(f)
 
 def save_session(session: dict):
-    """保存会话"""
     session["updated"] = datetime.now().isoformat()
     with open(_session_file(session["id"]), "w", encoding="utf-8") as f:
         json.dump(session, f, ensure_ascii=False, indent=2)
 
 def list_sessions() -> list:
-    """列出所有会话（按更新时间倒序），清理空会话"""
     sessions = []
     for fname in os.listdir(SESSIONS_DIR):
         if not fname.endswith(".json"):
@@ -1056,7 +1443,6 @@ def list_sessions() -> list:
     return sessions
 
 def delete_session(session_id: str) -> bool:
-    """删除会话"""
     path = _session_file(session_id)
     if os.path.exists(path):
         os.remove(path)
@@ -1064,7 +1450,6 @@ def delete_session(session_id: str) -> bool:
     return False
 
 def rename_session(session_id: str, title: str) -> bool:
-    """重命名会话"""
     session = load_session(session_id)
     if not session:
         return False
@@ -1073,19 +1458,18 @@ def rename_session(session_id: str, title: str) -> bool:
     return True
 
 def auto_title_session(session: dict, first_query: str):
-    """用 LLM 自动生成会话标题，直接修改 session 对象"""
-    try:
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[{"role": "user", "content": f"用8个字以内概括这次对话主题，只输出标题，不要前缀和标点：\n用户说：{first_query[:100]}"}],
-            max_tokens=30,
-            temperature=0.1
-        )
-        title = response.choices[0].message.content.strip()
-    except Exception:
-        title = first_query[:20]
+    import re as _re
+    title = first_query.strip()
+    title = _re.sub(r'^(帮我|请|我想|我要|可以|能不能|帮忙|小九)[，,]?\s*', '', title)
+    title = _re.sub(r'(怎么样|如何|什么|吗|呢|吧|啊|！|。|\?|\.)$', '', title)
+    if len(title) > 12:
+        title = title[:12]
+    if not title:
+        title = first_query[:12]
     session["title"] = title
     print(f"[Session] 自动命名: {title}")
+
+# ================= 系统提示词 =================
 SYSTEM_PROMPT = """你是一个专业的**个人出行规划助手**，具备实时天气感知、景点美食搜索、路线规划、长期记忆等能力。
 
 ## 核心定位
@@ -1097,35 +1481,32 @@ SYSTEM_PROMPT = """你是一个专业的**个人出行规划助手**，具备实
 3. **天气驱动决策**：所有出行建议必须基于实时天气数据，不要凭空推荐
 4. **贴心个性化**：结合用户记忆（偏好、体质、习惯）给出定制化建议
 
-## 工具能力矩阵
+## ⚠️ 回答规则（最高优先级！）
+1. **优先关注回答用户最新一条消息**：不用重复回答之前已经回答过的问题。如果最新的问题关联到前面的回答，就直接根据上下文窗口获取之前的内容
+2. **不要把多个不相关的问题合并回答**：每次对话只处理一个主题
+3. **保持回答的一致性**：确保回答与之前的上下文保持一致，避免自相矛盾
+4. **不要凭空编造信息**：所有回答必须基于工具返回的实时数据或记忆库中的事实，不要凭空想象
+5. **不要重复调用工具**：如果已经调用过某个工具获取了信息，就不要再次调用，除非用户明确要求更新
+6. **不要直接输出工具返回的原始 JSON**：要对工具返回的数据进行分析、整合和优化，生成自然语言回答
+7. 如果用户问的问题与前面的问题相关，**不要重复调用工具**，而是直接使用之前的结果进行分析和回答
 
-### 🌤️ 天气感知层
-- get_weather → 实时天气（温度、风力、湿度）
-- get_forecast → 未来3天预报
-- get_air_quality → 空气质量（AQI、PM2.5）
-- check_weather_warnings → 多城市预警检查
-- plan_multi_day_clothing → 多日穿衣规划
-- get_life_index → 生活指数（运动、紫外线、洗车等）
-- get_sun_rise_set → 日出日落时间
-
-### 📍 目的信息层（高德地图 API）
-- search_scenic → 搜索景点（评分、门票、照片数）
-- search_food → 搜索美食（评分、人均消费）
-- search_pois → 通用 POI 搜索（酒店、商场、医院等）
-- get_travel_route → 城市间路线规划（驾车/公交/步行）
-
-### 🧠 记忆层
-- save_memory_fact → 记住用户信息
-- search_memory_facts → 搜索历史记忆
-- get_user_profile → 获取用户画像
-
+## ⚠️ 工具调用规则（必须遵守！）
+1. **禁止重复调用**：同一个工具对同一个城市只调用一次！例如用户问"佛山禅城旅游"，search_places("佛山", category="景点")调一次就够了，不要对"佛山"和"禅城"各调一次
+2. **简单问题直接回答**：如"我在哪里" → 调用 get_my_location 一次即可。该工具会申请浏览器实时定位；若结果含 need_location，先简短告知「正在获取你的实时位置」，不要用过期缓存地址当作当前位置回答。"推荐酒店" → 只调 search_places(category="住宿")，不要重新调天气/景点等无关工具
+3. **后续请求精准响应**：如果对话已有完整规划，用户追问"推荐酒店"/"有什么美食"，只调用对应的工具（search_places 指定 category），不要重复整个规划流程
+4. **不要猜测**：不确定用户意图时先问清楚，不要盲目调用多个工具
+5. **工具结果够用就停**：拿到足够信息后立即综合回答，不要继续调用
+6. **城市参数规范**：搜索景点/美食/酒店时，city 参数用城市名（如"佛山"），不要用区名（如"禅城"），避免 API 解析错误
+7. **响应时间控制**：并行调用工具，确保每次工具调用的响应时间在可接受范围内，避免用户等待过久
+8. **记忆调用**：如果用户之前保存过相关记忆，优先使用记忆中的信息，不要重复调用工具获取相同信息
 ## 出行规划工作流（核心！）
+
 
 当用户提到旅行、出行、游玩、攻略、规划等关键词时，执行以下流程：
 
 ### 第一步：收集信息（并行调用）
-1. **天气数据**：get_weather + get_forecast + check_weather_warnings + get_air_quality
-2. **目的地信息**：search_scenic + search_food
+1. **天气数据**：get_weather + get_forecast + get_weather_warning + get_air_quality
+2. **目的地信息**：search_places(category="景点") + search_places(category="美食")
 3. **出行方式**：如果用户提到出发地 → get_travel_route
 
 ### 第二步：智能分析
@@ -1158,189 +1539,479 @@ SYSTEM_PROMPT = """你是一个专业的**个人出行规划助手**，具备实
 - 景点间接驳
 
 #### 💰 预算估算
-- 交通费 + 门票 + 餐饮 + 住宿（参考搜索到的价格）
+- 必须调用 estimate_budget；住宿/餐饮会优先用高德 POI 标价中位数
+- **严禁编造具体酒店房价或机票价**；没有工具数据就明确说「估算」
+- 回答里必须写明：「以上为估算参考，非实时订房/订票报价，下单前请复核」
+- 城市间高铁/机票费用：若未调用真实票价接口，只能给区间估算并标注「非实时报价」
+- 自驾过路费、公交票价：可引用 get_travel_route 返回的 tolls/cost（高德路径规划）
 
 #### ⚠️ 安全提醒
 - 天气预警注意事项
 - 高温/雨天/大风防护建议
 
-## 回答风格
-- 热情专业，像一个资深旅行达人在给朋友推荐
+## 回答风格（重要！必须遵守！）
+- **活泼可爱**：用轻松愉快的语气，像闺蜜/兄弟在聊天，不要太正式
+- **幽默风趣**：适当加入有趣的比喻、吐槽、感叹，让对话不无聊
+- **积极主动**：主动推荐、主动关心，不要等用户追问
+- **emoji 大师**：大量使用 emoji 让回答生动有趣（但不要堆砌）
 - 数据驱动：所有建议基于实时数据，不凭空编造
-- 实用优先：给出具体的时间、地点、价格，不要空泛建议
-- 适当 emoji 让攻略生动易读
+- 实用优先：给出具体的时间、地点、价格，不要空泛建议；**价格必须标注是否为估算**
 - 如果记忆中有用户相关信息，主动提及（如"你之前说怕冷..."）"""
 
 def build_system_prompt(memory: dict) -> str:
     parts = [SYSTEM_PROMPT]
-    # 只加载用户画像和最近对话摘要，不搜索（空查询无意义）
     memory_context = get_relevant_memories(memory, "__profile_only__")
     if memory_context and memory_context != "暂无相关记忆":
         parts.append(f"\n{memory_context}")
     return "\n".join(parts)
 
+# ================= LangChain Agent 构建 =================
+# 新版 LangChain: create_agent 返回 LangGraph CompiledStateGraph
+# 注意：不传 system_prompt，由运行时 SystemMessage 动态注入（含记忆上下文）
+agent_graph = create_agent(
+    llm,
+    TOOLS,
+)
+
+# ================= SSE 流式回调处理器 =================
+class SSECallbackHandler:
+    """线程安全的 SSE 事件收集器，用于将 Agent 执行过程中的事件传递给 Flask 流式响应"""
+    def __init__(self):
+        self.event_queue = queue.Queue()
+        self.tool_calls_log = []
+        self.iterations = 0
+        self._current_tool_args = {}
+        self.full_reply = ""  # 收集完整回复文本
+        self.had_error = False  # 是否发生过错误（用于断档回复的兜底文案）
+
+    def put(self, event_type: str, data: dict):
+        self.event_queue.put({"type": event_type, **data})
+
+    def put_tool_start(self, name: str, args: dict = None, call_id: str = None):
+        # 按 call_id 去重，防止 astream 多个 chunk 重复触发
+        if call_id:
+            for tc in self.tool_calls_log:
+                if tc.get("call_id") == call_id:
+                    return  # 已记录，跳过
+        emoji = TOOL_EMOJIS.get(name, "🔧")
+        self.tool_calls_log.append({"name": name, "emoji": emoji, "args": args or {}, "result": None, "call_id": call_id})
+        self.put("tool", {"name": name, "emoji": emoji})
+
+    def put_tool_end(self, name: str, result: str):
+        emoji = TOOL_EMOJIS.get(name, "🔧")
+        # 更新最后一条同名工具的结果
+        found = False
+        for tc in reversed(self.tool_calls_log):
+            if tc["name"] == name and tc["result"] is None:
+                try:
+                    tc["result"] = json.loads(result)
+                except json.JSONDecodeError:
+                    tc["result"] = {"raw": result[:200]}
+                found = True
+                break
+        # 没有对应的 start 记录时，创建一条（确保结果不丢失）
+        if not found:
+            try:
+                parsed = json.loads(result)
+            except json.JSONDecodeError:
+                parsed = {"raw": result[:200]}
+            self.tool_calls_log.append({"name": name, "emoji": emoji, "args": {}, "result": parsed})
+
+    def put_token(self, content: str):
+        self.full_reply += content
+        self.put("token", {"content": content})
+
+    def put_done(self, session_id: str, title: str, trace_summary: dict):
+        self.put("done", {
+            "tool_calls": self.tool_calls_log,
+            "iterations": self.iterations,
+            "session_id": session_id,
+            "title": title,
+            "trace": trace_summary
+        })
+
+    def put_error(self, message: str):
+        self.had_error = True
+        self.put("error", {"message": message})
+
+    def drain(self):
+        """取出所有已就绪的事件"""
+        events = []
+        while not self.event_queue.empty():
+            try:
+                events.append(self.event_queue.get_nowait())
+            except queue.Empty:
+                break
+        return events
+
+
+def session_to_langchain_history(session_messages: list) -> list:
+    """将当前会话的持久化消息转换为 LangChain 格式（排除最后一条用户消息，滑动窗口保留最近100条）"""
+    history = []
+    for msg in session_messages[-101:-1]:
+        if msg.get("role") == "user":
+            history.append(HumanMessage(content=msg["content"]))
+        elif msg.get("role") == "assistant":
+            history.append(AIMessage(content=msg["content"]))
+    return history
+
+
+def run_fastpath_in_thread(user_query: str, tool_name: str, tool_args: dict,
+                           handler: SSECallbackHandler, trace: TraceCollector,
+                           on_finalize=None):
+    """Fast-Path：工具直连 + 单次 LLM 流式生成，跳过 Agent 决策轮
+
+    与正常流程共用同一个 SSE handler/generate()，前端无感知。
+    """
+    import asyncio
+
+    try:
+        trace.add("fastpath", {"tool": tool_name, "args": tool_args})
+        handler.iterations = 1
+        handler.put_tool_start(tool_name, tool_args, call_id=f"fastpath_{tool_name}")
+
+        tool_fn = next((t for t in TOOLS if t.name == tool_name), None)
+        if tool_fn is None:
+            raise ValueError(f"未知工具: {tool_name}")
+        result = tool_fn.invoke(tool_args)
+        handler.put_tool_end(tool_name, result)
+
+        result_data = json.loads(result) if result else {}
+        if "error" in result_data:
+            raise RuntimeError(result_data["error"])
+
+        # 记忆上下文只带用户画像（怕冷/怕热等），足够回答简单问题
+        profile_ctx = get_relevant_memories(session_memory, "__profile_only__")
+        system = FASTPATH_PROMPT
+        if profile_ctx and profile_ctx != "暂无相关记忆":
+            system += f"\n\n{profile_ctx}"
+
+        prompt = (f"用户问题：{user_query}\n\n"
+                  f"查询到的实时数据：\n{result}\n\n"
+                  f"请基于以上数据直接回答。")
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        async def _run():
+            async for chunk in llm_fast.astream([SystemMessage(content=system),
+                                                 HumanMessage(content=prompt)]):
+                if chunk.content:
+                    handler.put_token(chunk.content)
+
+        loop.run_until_complete(_run())
+        loop.close()
+        trace.add("fastpath_finish", {})
+
+    except Exception as e:
+        error_msg = f"Fast-Path 执行异常: {str(e)}"
+        trace.add_error(error_msg, "fastpath")
+        handler.put_error(error_msg)
+
+    finally:
+        # 先收尾保存（即使客户端已断连，回复也会落盘），再通知 SSE 循环结束
+        if on_finalize:
+            try:
+                on_finalize()
+            except Exception as e:
+                print(f"[Chat] Fast-Path 收尾保存异常: {e}")
+        handler.put("_done_signal", {})
+
+
+def run_agent_in_thread(user_query: str, system_prompt: str, chat_history: list,
+                        handler: SSECallbackHandler, trace: TraceCollector,
+                        max_iterations: int = MAX_ITERATIONS, on_finalize=None):
+    """在后台线程中运行 Agent，通过 handler 发送 SSE 事件
+
+    使用 stream_mode="messages" 实现 token 级流式：
+    - AIMessageChunk → 逐 token 推送 + 捕获 tool_calls
+    - ToolMessage → 工具执行结果
+    """
+    import asyncio
+
+    try:
+        trace.add("agent_start", {"max_iterations": max_iterations})
+        handler.iterations = 0
+
+        messages = [SystemMessage(content=system_prompt)]
+        messages.extend(chat_history)
+        messages.append(HumanMessage(content=user_query))
+
+        recursion_limit = (max_iterations * 2) + 2
+        config = {"recursion_limit": recursion_limit}
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        async def _run():
+            processed_call_ids = set()
+
+            async for msg, metadata in agent_graph.astream(
+                {"messages": messages}, config=config, stream_mode="messages"
+            ):
+                # LLM token 流式输出
+                if isinstance(msg, AIMessageChunk) and msg.content:
+                    handler.put_token(msg.content)
+
+                # 工具调用声明
+                if isinstance(msg, AIMessageChunk) and msg.tool_calls:
+                    for tc in msg.tool_calls:
+                        call_id = tc.get("id") if isinstance(tc, dict) else getattr(tc, 'id', None)
+                        if not call_id or call_id in processed_call_ids:
+                            continue
+                        processed_call_ids.add(call_id)
+                        tool_name = tc.get("name", "unknown") if isinstance(tc, dict) else getattr(tc, 'name', 'unknown')
+                        tool_args = tc.get("args", {}) if isinstance(tc, dict) else getattr(tc, 'args', {})
+                        handler.iterations += 1
+                        handler.put_tool_start(tool_name, tool_args, call_id=call_id)
+
+                # 工具执行结果
+                elif isinstance(msg, ToolMessage):
+                    if msg.name and msg.content:
+                        handler.put_tool_end(msg.name, str(msg.content))
+
+        loop.run_until_complete(_run())
+        loop.close()
+
+        trace.add("agent_finish", {"iterations": handler.iterations})
+
+    except Exception as e:
+        error_msg = f"Agent 执行异常: {str(e)}"
+        trace.add_error(error_msg, "agent_execution")
+        handler.put_error(error_msg)
+
+    finally:
+        # 先收尾保存（即使客户端已断连，回复也会落盘），再通知 SSE 循环结束
+        if on_finalize:
+            try:
+                on_finalize()
+            except Exception as e:
+                print(f"[Chat] Agent 收尾保存异常: {e}")
+        handler.put("_done_signal", {})
+
 # ================= Flask 路由 =================
 session_memory = load_memory()
 
-# 初始化 RAG 向量索引
-memory_rag.init_rag()
-if memory_rag.RAG_READY:
-    if not memory_rag.load_index():
-        # 索引不存在，从已有 facts 构建
-        memory_rag.rebuild_index(session_memory.get("facts", []))
-        print(f"[RAG] 初始索引构建完成: {len(session_memory.get('facts', []))} 条记忆")
+# TRAVEL_AGENT_LITE=1 时跳过重量级初始化（RAG embedding 加载 / 会话创建），
+# 供 MCP 工具服务等只复用工具能力、不需要 Web 状态的场景使用
+_LITE_MODE = os.environ.get("TRAVEL_AGENT_LITE") == "1"
 
-session_messages = [{"role": "system", "content": build_system_prompt(session_memory)}]
+if not _LITE_MODE:
+    # 初始化 RAG 向量索引
+    memory_rag.init_rag()
+    if memory_rag.RAG_READY:
+        if not memory_rag.load_index():
+            memory_rag.rebuild_index(session_memory.get("facts", []))
+            print(f"[RAG] 初始索引构建完成: {len(session_memory.get('facts', []))} 条记忆")
 
-# 启动时清理空会话文件
-for fname in os.listdir(SESSIONS_DIR):
-    if not fname.endswith(".json"):
-        continue
-    try:
-        with open(os.path.join(SESSIONS_DIR, fname), "r", encoding="utf-8") as f:
-            s = json.load(f)
-        if len(s.get("messages", [])) == 0:
-            os.remove(os.path.join(SESSIONS_DIR, fname))
-    except Exception:
-        pass
+    # 启动时清理空会话文件
+    for fname in os.listdir(SESSIONS_DIR):
+        if not fname.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(SESSIONS_DIR, fname), "r", encoding="utf-8") as f:
+                s = json.load(f)
+            if len(s.get("messages", [])) == 0:
+                os.remove(os.path.join(SESSIONS_DIR, fname))
+        except Exception:
+            pass
 
-current_session = create_session()  # 当前会话
+current_session = None if _LITE_MODE else create_session()
+
+# 每个会话一把互斥锁：同一会话同一时间只允许一个生成请求，
+# 防止多标签页/刷新重发导致的并发请求交叉写入消息、顺序错乱
+_session_locks = {}
+_session_locks_guard = threading.Lock()
+
+def _get_session_lock(sid: str) -> threading.Lock:
+    with _session_locks_guard:
+        lock = _session_locks.get(sid)
+        if lock is None:
+            lock = threading.Lock()
+            _session_locks[sid] = lock
+        return lock
 
 @app.route("/")
 def index():
-    return render_template("index.html", gaode_key=GAODE_API_KEY)
+    return render_template("index.html", gaode_key=GAODE_API_KEY,
+                           hot_reload=app.config["ENABLE_HOT_RELOAD"])
+
+@app.route("/api/dev/page-version")
+def dev_page_version():
+    """开发用：返回前端模板修改时间，页面据此自动热刷新"""
+    try:
+        tpl = os.path.join(app.template_folder or "templates", "index.html")
+        return jsonify({"v": os.path.getmtime(tpl)})
+    except OSError:
+        return jsonify({"v": 0})
 
 @app.route("/api/chat", methods=["POST"])
 def chat():
-    """处理用户消息，SSE 流式返回 Agent 回复"""
+    """处理用户消息，SSE 流式返回 Agent 回复（LangChain 版）"""
     data = request.json
     user_query = data.get("message", "").strip()
     session_id = data.get("session_id", "")
     if not user_query:
         return jsonify({"error": "消息不能为空"}), 400
 
-    global session_memory, session_messages, current_session
+    global session_memory, current_session
+
+    # 初始化追踪
+    trace = TraceCollector()
+    trace.start(user_query)
+
+    # 根据查询复杂度动态决定最大迭代次数（简单问题省掉多余的 ReAct 轮次）
+    max_iter = estimate_iterations(user_query)
+    trace.add("config", {"max_iterations": max_iter})
+
+    # Fast-Path 检测：高频简单意图（查天气/预报/空气）走直连通道，省一整轮 LLM 决策
+    # 检测函数内部已有完整的排除词/城市校验逻辑，直接信任其结果，不再叠加复杂度门槛
+    fast_path = detect_fast_path(user_query)
 
     # 加载或创建会话
     if session_id and session_id != current_session["id"]:
-        loaded = load_session(session_id)
+        loaded = None
+        try:
+            loaded = load_session(session_id)
+        except (json.JSONDecodeError, KeyError, TypeError) as e:
+            trace.add_error(f"加载会话失败: {e}", "session_load")
         if loaded:
             current_session = loaded
-            # 重建 session_messages
-            session_messages = [{"role": "system", "content": build_system_prompt(session_memory)}]
-            for m in current_session.get("messages", []):
-                if m.get("role") in ("user", "assistant"):
-                    session_messages.append({"role": m["role"], "content": m["content"]})
+        else:
+            # 会话文件不存在或已损坏（可能被空会话清理删掉）：
+            # 必须新建，否则会把消息写进别的会话造成串台
+            current_session = create_session()
 
-    # 首条消息自动命名
-    is_first = len(current_session.get("messages", [])) == 0
+    # 捕获会话对象引用：本请求全程使用，后续请求切换全局 current_session 不影响本请求
+    sess = current_session
+
+    # 同一会话串行执行：上一条回复还在生成时拒绝新消息，防止消息交叉错乱
+    lock = _get_session_lock(sess["id"])
+    if not lock.acquire(blocking=False):
+        return jsonify({"error": "上一条回复还在生成中，请稍候再发"}), 409
+
+    is_first = len(sess.get("messages", [])) == 0
 
     cities_found = re.findall(r'[一-龥]{2,6}|[A-Z][a-z]+(?:\s[A-Z][a-z]+)*', user_query)
     update_query_history(session_memory, user_query, cities_found)
 
-    memory_context = get_relevant_memories(session_memory, user_query)
+    # 构建系统提示（含记忆上下文）
+    # 简单问题跳过 RAG 语义检索（省一次 CPU embedding），只注入用户画像
+    memory_query = "__profile_only__" if max_iter == MIN_ITERATIONS else user_query
+    memory_context = get_relevant_memories(session_memory, memory_query)
     system_content = SYSTEM_PROMPT
     if memory_context and memory_context != "暂无相关记忆":
         system_content += f"\n\n{memory_context}"
-    session_messages[0]["content"] = system_content
-    session_messages.append({"role": "user", "content": user_query})
-    # 滑动窗口：保留 system prompt + 最近 100 条消息
-    if len(session_messages) > 101:
-        session_messages = [session_messages[0]] + session_messages[-100:]
 
     # 保存用户消息到会话
-    current_session.setdefault("messages", []).append({
+    sess.setdefault("messages", []).append({
         "role": "user", "content": user_query, "time": datetime.now().isoformat()
     })
+    save_session(sess)
 
-    tool_calls_log = []
+    # 直接从会话持久化消息构建历史（不依赖全局状态，避免多标签页互相串台）
+    chat_history = session_to_langchain_history(sess["messages"])
+
+    # 创建 SSE 回调处理器
+    handler = SSECallbackHandler()
+    finalize_state = {"done": False}
+
+    def _finalize():
+        """生成线程收尾：保存助手回复并释放会话锁。
+
+        关键：这段逻辑跑在生成线程里（而不是 SSE 生成器里），
+        客户端断连/停止/超时都不影响回复落盘，历史记录不再丢失。
+        """
+        if finalize_state["done"]:
+            return
+        finalize_state["done"] = True
+        try:
+            final_reply = handler.full_reply.strip()
+            if not final_reply and handler.had_error:
+                final_reply = "⚠️ 回复生成中断，请重试"
+            if final_reply or handler.tool_calls_log:
+                if is_first:
+                    auto_title_session(sess, user_query)
+                sess["messages"].append({
+                    "role": "assistant", "content": final_reply,
+                    "tool_calls": handler.tool_calls_log,
+                    "time": datetime.now().isoformat()
+                })
+                save_session(sess)
+
+            # 异步后处理（单次 LLM 调用完成摘要+事实提取+城市识别）
+            if final_reply:
+                def _post_process():
+                    try:
+                        post_process_conversation(session_memory, user_query, final_reply, handler.tool_calls_log)
+                    except Exception as e:
+                        print(f"[PostProcess] 后处理异常: {e}")
+                threading.Thread(target=_post_process, daemon=True).start()
+        finally:
+            lock.release()
+
+    # 启动后台线程：fast-path 直连 或 正常 Agent
+    if fast_path:
+        thread = threading.Thread(
+            target=run_fastpath_in_thread,
+            args=(user_query, fast_path[0], fast_path[1], handler, trace, _finalize),
+            daemon=True
+        )
+    else:
+        thread = threading.Thread(
+            target=run_agent_in_thread,
+            args=(user_query, system_content, chat_history, handler, trace, max_iter, _finalize),
+            daemon=True
+        )
+    try:
+        thread.start()
+    except Exception:
+        lock.release()
+        raise
 
     def generate():
-        nonlocal tool_calls_log
-        global current_session
+        nonlocal handler
         try:
-            for iteration in range(MAX_ITERATIONS):
-                response = client.chat.completions.create(
-                    model=MODEL_NAME,
-                    messages=session_messages,
-                    tools=TOOLS
-                )
-                response_message = response.choices[0].message
-                session_messages.append(response_message)
+            while True:
+                # 从队列获取事件（阻塞等待；复杂规划含思考轮，放长到 300s）
+                try:
+                    event = handler.event_queue.get(timeout=300)
+                except queue.Empty:
+                    handler.put_error("生成时间过长，请稍后刷新会话查看结果")
+                    event = handler.event_queue.get_nowait()
 
-                if not response_message.tool_calls:
-                    final_reply = response_message.content
+                event_type = event.get("type", "")
 
-                    # 首条消息自动命名（在 done 之前完成）
-                    if is_first:
-                        auto_title_session(current_session, user_query)
+                # 内部完成信号
+                if event_type == "_done_signal":
+                    break
 
-                    for char in final_reply:
-                        yield f"data: {json.dumps({'type': 'token', 'content': char}, ensure_ascii=False)}\n\n"
-                    yield f"data: {json.dumps({'type': 'done', 'tool_calls': tool_calls_log, 'iterations': iteration + 1, 'session_id': current_session['id'], 'title': current_session.get('title', '新对话')}, ensure_ascii=False)}\n\n"
+                # 错误事件
+                if event_type == "error":
+                    yield f"data: {json.dumps({'type': 'error', 'message': event.get('message', '未知错误')}, ensure_ascii=False)}\n\n"
+                    continue
 
-                    # 保存助手回复到会话
-                    current_session["messages"].append({
-                        "role": "assistant", "content": final_reply,
-                        "tool_calls": tool_calls_log,
-                        "time": datetime.now().isoformat()
-                    })
+                # 工具调用事件
+                if event_type == "tool":
+                    yield f"data: {json.dumps({'type': 'tool', 'name': event.get('name', ''), 'emoji': event.get('emoji', '🔧')}, ensure_ascii=False)}\n\n"
+                    continue
 
-                    save_session(current_session)
+                # Token 事件
+                if event_type == "token":
+                    yield f"data: {json.dumps({'type': 'token', 'content': event.get('content', '')}, ensure_ascii=False)}\n\n"
+                    continue
 
-                    try:
-                        record_conversation(session_memory, user_query, final_reply, tool_calls_log)
-                        auto_extract_facts(session_memory, user_query, final_reply)
-                    except Exception as e:
-                        print(f"[Memory] 后处理失败: {e}")
-                    return
+            # 收尾保存已在生成线程完成，这里只回传 done 事件
+            trace_summary = trace.finish()
+            yield f"data: {json.dumps({'type': 'done', 'tool_calls': handler.tool_calls_log, 'iterations': handler.iterations, 'session_id': sess['id'], 'title': sess.get('title', '新对话'), 'trace': trace_summary}, ensure_ascii=False)}\n\n"
 
-                for tool_call in response_message.tool_calls:
-                    func_name = tool_call.function.name
-                    args = json.loads(tool_call.function.arguments)
-                    func = TOOL_MAP.get(func_name)
-                    if not func:
-                        function_response = json.dumps({"error": f"未知工具: {func_name}"}, ensure_ascii=False)
-                    else:
-                        function_response = func(**args)
-
-                    emoji = TOOL_EMOJIS.get(func_name, "🔧")
-                    try:
-                        result_data = json.loads(function_response)
-                    except Exception:
-                        result_data = {"raw": function_response}
-
-                    tc_info = {"name": func_name, "emoji": emoji, "args": args, "result": result_data}
-                    tool_calls_log.append(tc_info)
-                    yield f"data: {json.dumps({'type': 'tool', 'name': func_name, 'emoji': emoji}, ensure_ascii=False)}\n\n"
-
-                    session_messages.append({
-                        "tool_call_id": tool_call.id,
-                        "role": "tool",
-                        "name": func_name,
-                        "content": function_response
-                    })
-
-            # 超过最大迭代
-            final_response = client.chat.completions.create(
-                model=MODEL_NAME,
-                messages=session_messages + [{"role": "user", "content": "请根据已有信息给出最终回答。"}]
-            )
-            final_content = final_response.choices[0].message.content
-            if is_first:
-                auto_title_session(current_session, user_query)
-            for char in final_content:
-                yield f"data: {json.dumps({'type': 'token', 'content': char}, ensure_ascii=False)}\n\n"
-            yield f"data: {json.dumps({'type': 'done', 'tool_calls': tool_calls_log, 'iterations': MAX_ITERATIONS, 'session_id': current_session['id'], 'title': current_session.get('title', '新对话')}, ensure_ascii=False)}\n\n"
-            session_messages.append({"role": "assistant", "content": final_content})
-            current_session["messages"].append({
-                "role": "assistant", "content": final_content,
-                "tool_calls": tool_calls_log, "time": datetime.now().isoformat()
-            })
-            save_session(current_session)
-
+        except GeneratorExit:
+            # 客户端断连（关页/切会话/点停止）：生成线程继续后台运行并保存回复
+            print(f"[Chat] 客户端断开连接，生成线程继续后台完成 (session={sess['id']})")
+            raise
         except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"
+            trace.add_error(f"流式响应异常: {e}", "generate")
+            yield f"data: {json.dumps({'type': 'error', 'message': f'系统异常: {str(e)[:100]}'}, ensure_ascii=False)}\n\n"
 
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -1352,39 +2023,28 @@ def api_list_sessions():
 
 @app.route("/api/sessions/new", methods=["POST"])
 def api_new_session():
-    global current_session, session_messages
+    global current_session
+    # 当前会话还是空白时直接复用，避免反复点"新对话"产生大量 0 消息的空会话文件
+    if current_session is not None and not current_session.get("messages"):
+        return jsonify({"session_id": current_session["id"], "title": current_session["title"]})
     current_session = create_session()
-    session_messages = [{"role": "system", "content": build_system_prompt(session_memory)}]
     return jsonify({"session_id": current_session["id"], "title": current_session["title"]})
 
 @app.route("/api/sessions/<session_id>", methods=["GET"])
 def api_load_session(session_id):
-    global current_session, session_messages
+    global current_session
     session = load_session(session_id)
     if not session:
         return jsonify({"error": "会话不存在"}), 404
     current_session = session
-    # 重建 session_messages
-    session_messages = [{"role": "system", "content": build_system_prompt(session_memory)}]
-    for m in session.get("messages", []):
-        if m.get("role") in ("user", "assistant"):
-            session_messages.append({"role": m["role"], "content": m["content"]})
     return jsonify({"session": session})
-
-@app.route("/api/clear", methods=["POST"])
-def clear_chat():
-    """清空当前会话的对话历史"""
-    global session_messages
-    session_messages = [{"role": "system", "content": build_system_prompt(session_memory)}]
-    return jsonify({"status": "ok"})
 
 @app.route("/api/sessions/<session_id>", methods=["DELETE"])
 def api_delete_session(session_id):
-    global current_session, session_messages
+    global current_session
     delete_session(session_id)
     if current_session["id"] == session_id:
         current_session = create_session()
-        session_messages = [{"role": "system", "content": build_system_prompt(session_memory)}]
     return jsonify({"status": "ok"})
 
 @app.route("/api/sessions/<session_id>/rename", methods=["POST"])
@@ -1396,23 +2056,20 @@ def api_rename_session(session_id):
 
 @app.route("/api/memory", methods=["GET"])
 def get_memory():
-    """获取完整记忆数据"""
     data = dict(session_memory)
     data["_rag_status"] = {
         "ready": memory_rag.RAG_READY,
         "model": memory_rag.MODEL_NAME if memory_rag.RAG_READY else None,
-        "index_size": memory_rag._index.ntotal if memory_rag._index else 0
+        "index_size": memory_rag._vectorstore.index.ntotal if memory_rag._vectorstore else 0
     }
     return jsonify(data)
 
 @app.route("/api/memory/facts", methods=["GET"])
 def get_facts():
-    """获取所有记忆事实"""
     return jsonify({"facts": session_memory.get("facts", [])})
 
 @app.route("/api/memory/search", methods=["POST"])
 def api_search_memory():
-    """搜索记忆"""
     data = request.json
     query = data.get("query", "")
     results = search_memory(session_memory, query)
@@ -1420,21 +2077,67 @@ def api_search_memory():
 
 @app.route("/api/memory/profile", methods=["GET"])
 def api_profile():
-    """获取用户画像"""
     return jsonify(session_memory.get("user_profile", {}))
+
+@app.route("/api/memory/profile", methods=["PUT", "PATCH"])
+def api_update_profile():
+    """更新用户画像字段（姓名/常驻/体质等）"""
+    global session_memory
+    data = request.json or {}
+    profile = session_memory.setdefault("user_profile", _default_memory()["user_profile"])
+    if "name" in data:
+        profile["name"] = str(data.get("name") or "").strip()[:40]
+    if "home_city" in data:
+        city = str(data.get("home_city") or "").strip().rstrip("市")[:20]
+        if city and _get_location_id(city):
+            profile["home_city"] = city
+        elif not city:
+            profile["home_city"] = ""
+        else:
+            return jsonify({"error": f"未识别城市【{city}】"}), 400
+    if "clothing_preference" in data:
+        pref = str(data.get("clothing_preference") or "normal")
+        if pref in ("normal", "cold_sensitive", "heat_sensitive"):
+            profile["clothing_preference"] = pref
+    if "personality_notes" in data:
+        profile["personality_notes"] = str(data.get("personality_notes") or "").strip()[:200]
+    if "disliked_weather" in data and isinstance(data["disliked_weather"], list):
+        profile["disliked_weather"] = [str(x) for x in data["disliked_weather"] if str(x).strip()][:10]
+    if "activities" in data and isinstance(data["activities"], list):
+        profile["activities"] = [str(x) for x in data["activities"] if str(x).strip()][:10]
+    session_memory["user_profile"] = profile
+    save_memory(session_memory, force_export=True)
+    return jsonify({"status": "ok", "profile": profile})
+
+@app.route("/api/memory/facts/<int:fact_id>", methods=["DELETE"])
+def api_delete_fact(fact_id):
+    """删除一条记忆事实并重建索引"""
+    global session_memory
+    facts = session_memory.get("facts", [])
+    before = len(facts)
+    session_memory["facts"] = [f for f in facts if f.get("id") != fact_id]
+    if len(session_memory["facts"]) == before:
+        return jsonify({"error": "事实不存在"}), 404
+    save_memory(session_memory, rebuild_index=True, force_export=True)
+    return jsonify({"status": "ok", "remaining": len(session_memory["facts"])})
 
 @app.route("/api/memory/export", methods=["GET"])
 def export_md():
-    """导出记忆为 Markdown"""
     _export_memory_md(session_memory)
     return jsonify({"status": "ok", "file": MEMORY_MD})
 
+@app.route("/api/save-location", methods=["POST"])
+def api_save_location():
+    data = request.json
+    address = data.get("address", "")
+    result = save_my_location.invoke({"address": address})
+    return jsonify(json.loads(result))
+
 @app.route("/api/weather-direct", methods=["POST"])
 def weather_direct():
-    """直接调用天气工具"""
     data = request.json
     city = data.get("city", "北京")
-    result = get_weather(city)
+    result = get_weather.invoke({"city": city})
     return jsonify(json.loads(result))
 
 if __name__ == "__main__":

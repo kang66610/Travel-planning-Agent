@@ -1,0 +1,18 @@
+[
+  {"id": 1,  "category": "天气",   "query": "佛山现在天气怎么样？", "expected_tools": ["get_weather"], "forbidden_tools": ["search_places"], "rubric": "回答包含实时温度、天气状况，数据来自工具，无编造"},
+  {"id": 2,  "category": "天气",   "query": "上海未来三天天气预报", "expected_tools": ["get_forecast"], "forbidden_tools": [], "rubric": "给出未来3天的日期、天气、温度区间"},
+  {"id": 3,  "category": "空气",   "query": "北京今天空气质量如何，适合户外运动吗？", "expected_tools": ["get_air_quality"], "forbidden_tools": [], "rubric": "给出AQI数值和等级，并基于数据回答是否适合运动"},
+  {"id": 4,  "category": "穿衣",   "query": "广州明天穿什么衣服合适？", "expected_tools_any": [["get_forecast", "suggest_clothing"]], "forbidden_tools": ["search_places"], "rubric": "基于预报温度和天气给出具体穿搭建议"},
+  {"id": 5,  "category": "预警",   "query": "深圳和珠海现在有没有天气预警？", "expected_tools": ["get_weather_warning"], "forbidden_tools": [], "rubric": "明确告知两个城市是否有预警，不遗漏"},
+  {"id": 6,  "category": "景点",   "query": "成都有什么好玩的景点？", "expected_tools": ["search_places"], "forbidden_tools": ["estimate_budget"], "rubric": "列出多个真实景点，含评分或地址信息"},
+  {"id": 7,  "category": "美食",   "query": "长沙有什么好吃的？", "expected_tools": ["search_places"], "forbidden_tools": [], "rubric": "推荐真实餐厅/美食，含评分或人均价格"},
+  {"id": 8,  "category": "酒店",   "query": "杭州西湖附近推荐几家酒店", "expected_tools": ["search_places"], "forbidden_tools": ["get_forecast"], "rubric": "推荐真实酒店，与杭州相关"},
+  {"id": 9,  "category": "路线",   "query": "从广州到深圳自驾要多久？", "expected_tools": ["get_travel_route"], "forbidden_tools": [], "rubric": "给出距离和时长，数据来源为路线规划工具"},
+  {"id": 10, "category": "预算",   "query": "去西安玩3天大概要花多少钱？两个人", "expected_tools": ["estimate_budget"], "forbidden_tools": [], "rubric": "给出分项和总预算，人数=2"},
+  {"id": 11, "category": "时间",   "query": "今天星期几？", "expected_tools": ["get_current_time"], "forbidden_tools": ["get_weather", "search_places"], "rubric": "直接回答正确的星期"},
+  {"id": 12, "category": "综合",   "query": "帮我规划一下周末去厦门的两日游攻略", "expected_tools": ["get_weather", "get_forecast", "search_places"], "forbidden_tools": [], "rubric": "产出结构化行程（每日安排），结合天气，包含景点和美食推荐"},
+  {"id": 13, "category": "综合",   "query": "青岛这周天气适合去海边吗？顺便推荐点海鲜", "expected_tools": ["get_forecast", "search_places"], "forbidden_tools": [], "rubric": "先回答天气是否适合，再推荐海鲜美食"},
+  {"id": 14, "category": "边界",   "query": "查一下不存在市这个名字的天气", "expected_tools": ["get_weather"], "forbidden_tools": [], "rubric": "明确告知未找到该城市，不编造天气数据"},
+  {"id": 15, "category": "闲聊",   "query": "你是谁？", "expected_tools": [], "forbidden_tools": ["get_weather", "search_places", "get_forecast"], "rubric": "自我介绍为出行规划助手，不调用任何工具"},
+  {"id": 16, "category": "记忆",   "query": "我喜欢下雨天，帮我记一下", "expected_tools": ["save_memory_fact"], "forbidden_tools": ["get_forecast"], "rubric": "确认已记住偏好，语气自然"}
+]

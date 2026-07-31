@@ -16,11 +16,15 @@
     --bg-surface-hover: rgba(20, 30, 55, 0.75);
     --bg-glass: rgba(15, 23, 42, 0.45);
     --bg-glass-strong: rgba(15, 23, 42, 0.7);
+    --bg-btn-glass: rgba(99, 102, 241, 0.08);
+    --bg-btn-glass-hover: rgba(99, 102, 241, 0.16);
     --border-glass: rgba(99, 102, 241, 0.12);
     --border-glow: rgba(99, 102, 241, 0.25);
+    --border-btn: rgba(129, 140, 248, 0.22);
+    --sheen-top: rgba(255, 255, 255, 0.09);
     --text-primary: #e2e8f0;
     --text-secondary: #94a3b8;
-    --text-muted: #64748b;
+    --text-muted: #6b7a99;
     --accent-indigo: #818cf8;
     --accent-violet: #a78bfa;
     --accent-amber: #fbbf24;
@@ -49,6 +53,10 @@
     --bg-glass-strong: rgba(255, 255, 255, 0.8);
     --border-glass: rgba(99, 102, 241, 0.15);
     --border-glow: rgba(99, 102, 241, 0.3);
+    --bg-btn-glass: rgba(99, 102, 241, 0.05);
+    --bg-btn-glass-hover: rgba(99, 102, 241, 0.1);
+    --border-btn: rgba(99, 102, 241, 0.25);
+    --sheen-top: rgba(255, 255, 255, 0.5);
     --text-primary: #1e293b;
     --text-secondary: #475569;
     --text-muted: #94a3b8;
@@ -62,11 +70,17 @@
     --glow-amber: rgba(217, 119, 6, 0.1);
 }
 
-[data-theme="light"] body { background: #f0f2f5; }
+[data-theme="light"] body {
+    background:
+        radial-gradient(1100px 520px at 78% -12%, rgba(99, 102, 241, 0.08), transparent 62%),
+        radial-gradient(900px 480px at -8% 108%, rgba(139, 92, 246, 0.06), transparent 60%),
+        #f0f2f5;
+    background-attachment: fixed;
+}
 [data-theme="light"] .header { background: rgba(255,255,255,0.85); border-bottom-color: rgba(0,0,0,0.06); }
 [data-theme="light"] .sidebar { background: rgba(255,255,255,0.8); border-right-color: rgba(0,0,0,0.06); }
-[data-theme="light"] .chat-panel { background: rgba(255,255,255,0.6); border-right-color: rgba(0,0,0,0.06); }
-[data-theme="light"] .chat-input-area { background: rgba(255,255,255,0.7); border-top-color: rgba(0,0,0,0.06); }
+[data-theme="light"] .chat-panel { background: transparent; border-right-color: rgba(0,0,0,0.06); }
+[data-theme="light"] .chat-input-area { background: transparent; border-top-color: rgba(0,0,0,0.06); }
 [data-theme="light"] .chat-input { background: rgba(240,242,245,0.8); border-color: rgba(0,0,0,0.08); color: #1e293b; }
 [data-theme="light"] .chat-input::placeholder { color: #94a3b8; }
 [data-theme="light"] .session-item:hover { background: rgba(99,102,241,0.06); }
@@ -106,7 +120,11 @@ html { font-size: 15px; -webkit-font-smoothing: antialiased; }
 
 body {
     font-family: var(--font-body);
-    background: var(--bg-deep);
+    background:
+        radial-gradient(1100px 520px at 78% -12%, rgba(99, 102, 241, 0.10), transparent 62%),
+        radial-gradient(900px 480px at -8% 108%, rgba(167, 139, 250, 0.07), transparent 60%),
+        var(--bg-deep);
+    background-attachment: fixed;
     color: var(--text-primary);
     min-height: 100vh;
     overflow-x: hidden;
@@ -123,6 +141,38 @@ body {
     position: fixed; inset: 0; z-index: 0;
     pointer-events: none;
 }
+
+/* ═══ Aurora Band ═══ */
+.aurora {
+    position: fixed; top: -18%; left: -10%;
+    width: 120%; height: 46vh;
+    z-index: 0; pointer-events: none;
+    background: linear-gradient(100deg,
+        rgba(56, 189, 248, 0.14),
+        rgba(129, 140, 248, 0.18) 35%,
+        rgba(167, 139, 250, 0.16) 65%,
+        rgba(52, 211, 153, 0.08));
+    filter: blur(70px);
+    opacity: 0.55;
+    animation: auroraDrift 26s ease-in-out infinite alternate;
+}
+.aurora.aurora-2 {
+    opacity: 0.35;
+    filter: blur(90px);
+    animation-duration: 34s;
+    animation-delay: -15s;
+    background: linear-gradient(80deg,
+        rgba(167, 139, 250, 0.12),
+        rgba(56, 189, 248, 0.14) 50%,
+        rgba(129, 140, 248, 0.1));
+}
+@keyframes auroraDrift {
+    0% { transform: translateX(-4%) skewX(-6deg) scaleY(0.92); }
+    50% { transform: translateX(3%) skewX(3deg) scaleY(1.1); }
+    100% { transform: translateX(-2%) skewX(-3deg) scaleY(0.96); }
+}
+[data-theme="light"] .aurora { opacity: 0.2; }
+[data-theme="light"] .aurora.aurora-2 { opacity: 0.14; }
 
 /* ═══ Ambient Glow Orbs ═══ */
 .ambient-orb {
@@ -189,18 +239,22 @@ body {
 .sidebar-toggle {
     width: 32px; height: 32px;
     border-radius: var(--radius-sm);
-    background: transparent;
-    border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
     color: var(--text-muted);
     cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    transition: all 0.2s;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     flex-shrink: 0;
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
 }
 .sidebar-toggle:hover {
     color: var(--accent-indigo);
     border-color: var(--accent-indigo);
-    background: rgba(129, 140, 248, 0.1);
+    background: var(--bg-btn-glass-hover);
+    box-shadow: 0 4px 14px rgba(129, 140, 248, 0.25),
+                inset 0 1px 0 var(--sheen-top);
 }
 
 .hamburger {
@@ -228,56 +282,97 @@ body {
     font-size: 0.78rem;
     padding: 7px 14px;
     border-radius: var(--radius-sm);
-    background: linear-gradient(135deg, var(--accent-indigo), var(--accent-violet));
-    border: none; color: white; cursor: pointer;
-    transition: all 0.2s;
+    background: linear-gradient(135deg, rgba(129, 140, 248, 0.85), rgba(167, 139, 250, 0.85));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: white; cursor: pointer;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     display: flex; align-items: center; gap: 6px;
+    backdrop-filter: blur(10px) saturate(1.4);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
-.btn-new-chat:hover { transform: scale(1.03); box-shadow: 0 4px 15px rgba(129,140,248,0.3); }
+.btn-new-chat:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(129, 140, 248, 0.4),
+                inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
 
 .session-list {
     flex: 1; overflow-y: auto;
-    padding: 8px 0;
+    padding: 8px 12px 8px 0;
     min-width: 260px;
 }
 
 .session-item {
-    padding: 10px 14px 10px 16px;
+    padding: 10px 8px 10px 16px;
     cursor: pointer;
     display: flex; align-items: center;
     transition: background 0.2s;
     font-size: 0.82rem;
     color: var(--text-secondary);
     position: relative;
-    gap: 4px;
-    overflow: visible;
+    gap: 8px;
+    overflow: hidden;
+    border-radius: 0 8px 8px 0;
+    margin-right: 4px;
 }
-.session-item:hover { background: rgba(129, 140, 248, 0.08); }
+.session-item::before {
+    content: '';
+    position: absolute; left: 0; top: 20%; bottom: 20%;
+    width: 3px; border-radius: 0 3px 3px 0;
+    background: linear-gradient(180deg, var(--accent-indigo), var(--accent-violet));
+    opacity: 0;
+    transition: opacity 0.25s, top 0.25s, bottom 0.25s;
+}
+.session-item:hover {
+    background: rgba(129, 140, 248, 0.08);
+}
+.session-item:hover::before { opacity: 0.6; }
 .session-item.active {
     background: rgba(129, 140, 248, 0.12);
     color: var(--text-primary);
+}
+.session-item.active::before {
+    opacity: 1; top: 12%; bottom: 12%;
+    box-shadow: 0 0 10px rgba(129, 140, 248, 0.5);
 }
 .session-item .session-title {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     flex: 1; min-width: 0;
 }
+.session-item .session-meta {
+    position: relative;
+    width: 26px; height: 22px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    margin-right: 4px;
+}
 .session-item .session-count {
     font-size: 0.65rem; color: var(--text-muted);
-    flex-shrink: 0;
-    min-width: 16px; text-align: right;
     transition: opacity 0.15s;
-}
-.session-item .session-delete {
-    font-size: 0.8rem; color: transparent;
-    background: none; border: none; cursor: pointer;
-    padding: 2px 6px; border-radius: 4px;
-    flex-shrink: 0;
-    transition: color 0.15s;
     line-height: 1;
 }
-.session-item:hover .session-delete { color: var(--text-muted); }
+.session-item .session-delete {
+    position: absolute;
+    inset: 0;
+    font-size: 0.75rem; color: var(--text-muted);
+    background: rgba(251,113,133,0.08);
+    border: none; cursor: pointer;
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s, color 0.15s, background 0.15s;
+    line-height: 1;
+}
 .session-item:hover .session-count { opacity: 0; }
-.session-item .session-delete:hover { color: var(--accent-rose); background: rgba(251,113,133,0.1); }
+.session-item:hover .session-delete {
+    opacity: 1;
+    pointer-events: auto;
+}
+.session-item .session-delete:hover {
+    color: var(--accent-rose);
+    background: rgba(251,113,133,0.18);
+}
 
 .session-date {
     padding: 8px 16px 4px;
@@ -320,9 +415,16 @@ body {
 .brand-text h1 {
     font-family: var(--font-chinese);
     font-size: 1.45rem; font-weight: 700;
-    background: linear-gradient(135deg, #e2e8f0, var(--accent-indigo));
+    background: linear-gradient(120deg, #e2e8f0 10%, var(--accent-indigo) 45%, var(--accent-violet) 65%, #e2e8f0 90%);
+    background-size: 220% 100%;
     -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     letter-spacing: 0.05em;
+    animation: brandFlow 7s ease-in-out infinite;
+}
+
+@keyframes brandFlow {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
 }
 
 .brand-text p {
@@ -342,21 +444,30 @@ body {
 .theme-toggle {
     width: 34px; height: 34px;
     border-radius: 50%;
-    background: var(--bg-glass);
-    border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
     color: var(--text-secondary);
     font-size: 1rem;
     cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    transition: all 0.3s;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    backdrop-filter: blur(12px) saturate(1.5);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
 }
-.theme-toggle:hover { background: var(--glow-indigo); color: var(--accent-indigo); transform: scale(1.1); }
+.theme-toggle:hover {
+    background: var(--bg-btn-glass-hover);
+    color: var(--accent-indigo);
+    transform: translateY(-2px) rotate(15deg);
+    box-shadow: 0 6px 18px rgba(129, 140, 248, 0.3),
+                inset 0 1px 0 var(--sheen-top);
+}
 
 .header-time .time-display {
     font-family: var(--font-mono);
     font-size: 1.1rem; font-weight: 300;
     color: var(--accent-amber);
     letter-spacing: 0.08em;
+    text-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
 }
 
 .header-time .date-display {
@@ -368,8 +479,7 @@ body {
 .chat-panel {
     display: flex; flex-direction: column;
     border-right: 1px solid var(--border-glass);
-    background: rgba(7, 11, 20, 0.5);
-    backdrop-filter: blur(20px);
+    background: transparent;
     min-height: 0;
     overflow: hidden;
     height: 100%;
@@ -410,11 +520,19 @@ body {
 .btn-clear {
     font-family: var(--font-body);
     font-size: 0.72rem; color: var(--text-muted);
-    background: transparent; border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
     border-radius: var(--radius-sm); padding: 5px 12px;
-    cursor: pointer; transition: all 0.25s;
+    cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
 }
-.btn-clear:hover { color: var(--accent-rose); border-color: rgba(251,113,133,0.3); }
+.btn-clear:hover {
+    color: var(--accent-rose);
+    border-color: rgba(251, 113, 133, 0.35);
+    background: rgba(251, 113, 133, 0.08);
+    transform: translateY(-1px);
+}
 
 /* ═══ Messages ═══ */
 .chat-messages {
@@ -441,7 +559,45 @@ body {
 
 .message.user { align-self: flex-end; }
 .message.assistant { align-self: flex-start; }
-.message.tool { align-self: flex-start; }
+.message.tool,
+.message.tools-group { align-self: flex-start; max-width: 100%; }
+
+/* 工具调用组：紧凑可折叠 */
+.tools-group {
+    margin: -4px 0;
+}
+.tools-toggle {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(52, 211, 153, 0.06);
+    border: 1px solid rgba(52, 211, 153, 0.14);
+    border-radius: 14px;
+    padding: 3px 10px 3px 8px;
+    color: var(--accent-emerald);
+    font-size: 0.72rem;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+    font-family: var(--font-body);
+    line-height: 1.4;
+}
+.tools-toggle:hover {
+    background: rgba(52, 211, 153, 0.12);
+    border-color: rgba(52, 211, 153, 0.28);
+}
+.tools-chevron {
+    display: inline-block;
+    font-size: 0.65rem;
+    transition: transform 0.2s;
+    opacity: 0.8;
+}
+.tools-group.open .tools-chevron { transform: rotate(90deg); }
+.tools-summary { font-weight: 500; }
+.tools-body {
+    display: none;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 2px 2px;
+}
+.tools-group.open .tools-body { display: flex; }
 
 .msg-label {
     font-size: 0.68rem; font-weight: 500;
@@ -451,14 +607,16 @@ body {
 
 .message.user .msg-label { color: var(--accent-sky); justify-content: flex-end; }
 .message.assistant .msg-label { color: var(--accent-violet); }
-.message.tool .msg-label { color: var(--accent-emerald); }
+.message.tool .msg-label { color: var(--accent-emerald); display: none; }
 
 .msg-bubble {
     padding: 12px 16px;
     border-radius: var(--radius-md);
-    font-size: 0.88rem; line-height: 1.7;
+    font-size: 0.88rem; line-height: 1.75;
     word-break: break-word;
     position: relative;
+    backdrop-filter: blur(8px);
+    transition: border-color 0.3s, box-shadow 0.3s;
 }
 
 .msg-copy {
@@ -491,14 +649,32 @@ body {
     border: 1px solid var(--border-glass);
     border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px;
 }
+.message.assistant:hover .msg-bubble {
+    border-color: var(--border-glow);
+    box-shadow: 0 6px 24px rgba(99, 102, 241, 0.12);
+}
 
 .message.tool .msg-bubble {
-    background: rgba(52, 211, 153, 0.06);
-    border: 1px solid rgba(52, 211, 153, 0.12);
-    border-radius: var(--radius-sm);
+    background: transparent;
+    border: none;
+    border-radius: 0;
     font-family: var(--font-mono);
-    font-size: 0.75rem;
-    padding: 8px 12px;
+    font-size: 0.72rem;
+    padding: 0;
+    backdrop-filter: none;
+}
+
+/* Tool cards inside messages — 胶囊样式 */
+.tool-card {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(52, 211, 153, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.15);
+    border-radius: 14px;
+    padding: 2px 8px 2px 6px;
+    margin: 0;
+    font-size: 0.68rem;
+    color: var(--accent-emerald);
+    line-height: 1.4;
 }
 
 .msg-bubble strong { color: var(--accent-amber); font-weight: 600; }
@@ -563,26 +739,11 @@ body {
 .msg-bubble ul { list-style: disc; }
 .msg-bubble ol { list-style: decimal; }
 
-/* Tool cards inside messages */
-.tool-card {
-    background: rgba(15, 23, 42, 0.6);
-    border: 1px solid var(--border-glass);
-    border-radius: var(--radius-sm);
-    padding: 10px 14px;
-    margin: 8px 0;
-    backdrop-filter: blur(10px);
-}
-.tool-card .tool-card-name {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--accent-emerald);
-    margin-bottom: 6px;
-    display: flex; align-items: center; gap: 6px;
-}
-.tool-card .tool-card-name .tool-dot {
-    width: 6px; height: 6px; border-radius: 50%;
+.tool-card .tool-dot {
+    width: 5px; height: 5px; border-radius: 50%;
     background: var(--accent-emerald);
     animation: toolPulse 1.5s ease-in-out infinite;
+    flex-shrink: 0;
 }
 @keyframes toolPulse {
     0%, 100% { transform: scale(1); opacity: 1; }
@@ -623,11 +784,29 @@ body {
 }
 .welcome-hints span {
     font-size: 0.72rem;
-    padding: 5px 12px;
+    padding: 6px 13px;
     border-radius: 20px;
-    background: rgba(129, 140, 248, 0.08);
-    border: 1px solid rgba(129, 140, 248, 0.12);
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
     color: var(--text-secondary);
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    cursor: default;
+    animation: fadeSlideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.welcome-hints span:nth-child(1) { animation-delay: 0.15s; }
+.welcome-hints span:nth-child(2) { animation-delay: 0.22s; }
+.welcome-hints span:nth-child(3) { animation-delay: 0.29s; }
+.welcome-hints span:nth-child(4) { animation-delay: 0.36s; }
+.welcome-hints span:nth-child(5) { animation-delay: 0.43s; }
+.welcome-hints span:nth-child(6) { animation-delay: 0.5s; }
+.welcome-hints span:hover {
+    border-color: var(--accent-indigo);
+    color: var(--accent-indigo);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(129, 140, 248, 0.22),
+                inset 0 1px 0 var(--sheen-top);
 }
 
 /* ═══ Thinking Indicator ═══ */
@@ -664,7 +843,7 @@ body {
 .chat-input-area {
     padding: 16px 20px;
     border-top: 1px solid var(--border-glass);
-    background: rgba(7, 11, 20, 0.6);
+    background: transparent;
 }
 
 .input-row {
@@ -686,21 +865,32 @@ body {
 .chat-input::placeholder { color: var(--text-muted); }
 .chat-input:focus {
     border-color: var(--accent-indigo);
-    box-shadow: 0 0 0 3px var(--glow-indigo);
+    box-shadow: 0 0 0 3px var(--glow-indigo),
+                0 6px 20px rgba(99, 102, 241, 0.15);
+    background: var(--bg-glass-strong);
 }
 
 .btn-mic {
     width: 42px; height: 42px; flex-shrink: 0;
     border-radius: var(--radius-md);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
     color: var(--text-secondary);
     font-size: 1.1rem;
     cursor: pointer;
     display: grid; place-items: center;
-    transition: all 0.3s;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    backdrop-filter: blur(12px) saturate(1.5);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
 }
-.btn-mic:hover { border-color: var(--accent-indigo); color: var(--accent-indigo); }
+.btn-mic:hover {
+    border-color: var(--accent-indigo);
+    color: var(--accent-indigo);
+    background: var(--bg-btn-glass-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(129, 140, 248, 0.25),
+                inset 0 1px 0 var(--sheen-top);
+}
 .btn-mic.recording {
     background: rgba(251, 113, 133, 0.15);
     border-color: var(--accent-rose);
@@ -712,19 +902,63 @@ body {
     50% { box-shadow: 0 0 0 8px rgba(251, 113, 133, 0); }
 }
 
+.btn-stop {
+    width: 42px; height: 42px; flex-shrink: 0;
+    border-radius: var(--radius-md);
+    background: rgba(251, 113, 133, 0.12);
+    border: 1px solid rgba(251, 113, 133, 0.3);
+    color: var(--accent-rose);
+    cursor: pointer;
+    display: grid; place-items: center;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    backdrop-filter: blur(12px);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
+}
+.btn-stop:hover {
+    background: rgba(251, 113, 133, 0.22);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(251, 113, 133, 0.25),
+                inset 0 1px 0 var(--sheen-top);
+}
+
 .btn-send {
     width: 46px; height: 46px; flex-shrink: 0;
     border-radius: var(--radius-md);
-    background: linear-gradient(135deg, var(--accent-indigo), var(--accent-violet));
-    border: none; cursor: pointer;
+    background: linear-gradient(135deg, rgba(129, 140, 248, 0.9), rgba(167, 139, 250, 0.9));
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    cursor: pointer;
     display: grid; place-items: center;
     font-size: 1.2rem; color: white;
-    transition: all 0.3s;
-    box-shadow: 0 4px 20px rgba(129, 140, 248, 0.3);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 4px 20px rgba(129, 140, 248, 0.3),
+                inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    backdrop-filter: blur(10px) saturate(1.4);
+    position: relative; overflow: hidden;
 }
-.btn-send:hover { transform: scale(1.05); box-shadow: 0 6px 30px rgba(129, 140, 248, 0.45); }
-.btn-send:active { transform: scale(0.97); }
+.btn-send::after {
+    content: '';
+    position: absolute; top: 0; bottom: 0; left: -80%;
+    width: 55%;
+    background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+    transform: skewX(-20deg);
+    transition: left 0.6s ease;
+    pointer-events: none;
+}
+.btn-send:hover::after { left: 130%; }
+.btn-send:hover {
+    transform: translateY(-2px) scale(1.04);
+    box-shadow: 0 8px 32px rgba(129, 140, 248, 0.5),
+                inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.btn-send:active { transform: scale(0.96); }
 .btn-send:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+.btn-send.ready {
+    animation: sendBreathe 2.2s ease-in-out infinite;
+}
+@keyframes sendBreathe {
+    0%, 100% { box-shadow: 0 4px 20px rgba(129, 140, 248, 0.3), inset 0 1px 0 rgba(255,255,255,0.25); }
+    50% { box-shadow: 0 4px 30px rgba(129, 140, 248, 0.55), inset 0 1px 0 rgba(255,255,255,0.3); }
+}
 
 /* Quick actions */
 .quick-actions {
@@ -746,17 +980,22 @@ body {
     font-size: 0.7rem;
     padding: 5px 12px;
     border-radius: 20px;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.25s;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     white-space: nowrap;
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
 }
 .quick-chip:hover {
     border-color: var(--accent-indigo);
     color: var(--accent-indigo);
-    background: var(--glow-indigo);
+    background: var(--bg-btn-glass-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(129, 140, 248, 0.22),
+                inset 0 1px 0 var(--sheen-top);
 }
 
 /* ═══ Right Panel: Dashboard ═══ */
@@ -873,6 +1112,7 @@ body {
     font-family: var(--font-chinese);
     font-size: 0.9rem; font-weight: 600;
     color: var(--text-secondary);
+    letter-spacing: 0.08em;
     display: flex; align-items: center; gap: 10px;
     margin-top: 8px;
 }
@@ -917,7 +1157,10 @@ body {
 .card-icon {
     font-size: 1.8rem; margin-bottom: 12px;
     filter: drop-shadow(0 0 8px rgba(255,255,255,0.1));
+    display: inline-block;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+.glass-card:hover .card-icon { transform: scale(1.15) translateY(-2px); }
 
 .card-label {
     font-family: var(--font-mono);
@@ -958,14 +1201,22 @@ body {
 .map-container {
     width: 100%;
     height: 300px;
+    min-height: 300px;
     border-radius: var(--radius-lg);
     border: 1px solid var(--border-glass);
     overflow: hidden;
     position: relative;
     flex-shrink: 0;
+    background: rgba(15, 23, 42, 0.6);
+}
+.map-container .amap-container,
+.map-container .amap-maps,
+.map-container canvas.amap-layer {
+    width: 100% !important;
+    height: 100% !important;
 }
 .map-container .amap-logo,
-.map-container .amap-copyright { display: none !important; }
+.map-container .amap-copyright { opacity: 0.35; }
 
 /* ═══ Weather Chart ═══ */
 .chart-container {
@@ -1010,27 +1261,228 @@ body {
 .btn-export {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 8px 16px; border-radius: var(--radius-sm);
-    background: var(--bg-surface); border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass); border: 1px solid var(--border-btn);
     color: var(--text-secondary); font-size: 0.78rem; cursor: pointer;
-    transition: all 0.2s; font-family: var(--font-body);
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); font-family: var(--font-body);
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 var(--sheen-top);
 }
-.btn-export:hover { border-color: var(--accent-indigo); color: var(--accent-indigo); }
+.btn-export:hover {
+    border-color: var(--accent-indigo);
+    color: var(--accent-indigo);
+    background: var(--bg-btn-glass-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(129, 140, 248, 0.25),
+                inset 0 1px 0 var(--sheen-top);
+}
 
-/* ═══ Location Badge ═══ */
-.location-badge {
-    display: inline-flex; align-items: center; gap: 4px;
-    padding: 4px 10px; border-radius: 20px;
-    background: rgba(52, 211, 153, 0.1);
-    border: 1px solid rgba(52, 211, 153, 0.2);
-    font-size: 0.7rem; color: var(--accent-emerald);
-    cursor: pointer; transition: all 0.2s;
+.dash-toolbar {
+    display: flex; justify-content: flex-end; align-items: center;
+    gap: 8px; margin-bottom: 8px; flex-wrap: wrap;
 }
-.location-badge:hover { background: rgba(52, 211, 153, 0.2); }
-.location-badge .loc-dot {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--accent-emerald);
-    animation: statusPulse 2s ease-in-out infinite;
+.export-menu { position: relative; }
+.export-dropdown {
+    display: none; position: absolute; right: 0; top: calc(100% + 6px);
+    min-width: 160px; z-index: 30;
+    background: var(--bg-glass-strong);
+    border: 1px solid var(--border-glass);
+    border-radius: 10px;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+    overflow: hidden;
 }
+.export-menu.open .export-dropdown { display: block; }
+.export-dropdown button {
+    display: block; width: 100%; text-align: left;
+    padding: 10px 14px; border: none; background: transparent;
+    color: var(--text-secondary); font-size: 0.78rem; cursor: pointer;
+    font-family: var(--font-body);
+}
+.export-dropdown button:hover {
+    background: rgba(129,140,248,0.12);
+    color: var(--accent-indigo);
+}
+
+/* 追问 / 重试动作条 */
+.msg-actions {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    margin-top: 8px; padding-left: 2px;
+}
+.msg-action-chip {
+    font-size: 0.68rem;
+    padding: 4px 10px;
+    border-radius: 14px;
+    background: var(--bg-btn-glass);
+    border: 1px solid var(--border-btn);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: var(--font-body);
+    line-height: 1.4;
+}
+.msg-action-chip:hover {
+    border-color: var(--accent-indigo);
+    color: var(--accent-indigo);
+    background: var(--bg-btn-glass-hover);
+}
+.msg-action-chip.retry {
+    border-color: rgba(251,113,133,0.35);
+    color: var(--accent-rose);
+}
+
+/* 会话搜索 */
+.session-search-wrap {
+    padding: 0 12px 8px 16px;
+}
+.session-search {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-glass);
+    background: rgba(255,255,255,0.04);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    font-family: var(--font-body);
+    outline: none;
+}
+.session-search:focus { border-color: var(--accent-indigo); }
+.session-item .pin-btn {
+    border: none; background: transparent; cursor: pointer;
+    font-size: 0.7rem; color: var(--text-muted);
+    padding: 2px 4px; border-radius: 4px;
+    opacity: 0; transition: opacity 0.15s, color 0.15s;
+    flex-shrink: 0; line-height: 1;
+}
+.session-item:hover .pin-btn,
+.session-item.pinned .pin-btn { opacity: 1; }
+.session-item.pinned .pin-btn { color: var(--accent-amber); }
+.session-item .pin-btn:hover { color: var(--accent-amber); }
+.session-date.pinned-label {
+    color: var(--accent-amber);
+}
+
+/* 收藏星标 */
+.glass-card { position: relative; }
+.fav-btn {
+    position: absolute; top: 8px; right: 8px;
+    border: none; background: rgba(0,0,0,0.25);
+    width: 26px; height: 26px; border-radius: 50%;
+    cursor: pointer; font-size: 0.75rem;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-muted); transition: all 0.2s;
+    z-index: 2;
+}
+.fav-btn:hover, .fav-btn.active {
+    color: var(--accent-amber);
+    background: rgba(251,191,36,0.15);
+}
+.fav-list-card {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px;
+    background: var(--bg-glass);
+    border: 1px solid var(--border-glass);
+    border-radius: var(--radius-md);
+    margin-bottom: 8px;
+}
+.fav-list-card .fav-info { flex: 1; min-width: 0; }
+.fav-list-card .fav-name {
+    font-size: 0.85rem; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fav-list-card .fav-meta {
+    font-size: 0.7rem; color: var(--text-muted);
+}
+.fav-list-card .fav-remove {
+    border: none; background: transparent; cursor: pointer;
+    color: var(--text-muted); font-size: 0.8rem;
+}
+.fav-list-card .fav-remove:hover { color: var(--accent-rose); }
+
+/* 记忆编辑弹层 */
+.modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,0.55);
+    align-items: center; justify-content: center;
+    padding: 24px;
+}
+.modal-overlay.open { display: flex; }
+.memory-modal {
+    width: min(560px, 100%);
+    max-height: min(80vh, 720px);
+    overflow: auto;
+    background: var(--bg-glass-strong);
+    border: 1px solid var(--border-glass);
+    border-radius: 16px;
+    backdrop-filter: blur(24px);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.45);
+    padding: 22px 24px;
+}
+.memory-modal h3 {
+    margin: 0 0 16px; font-family: var(--font-chinese);
+    font-size: 1.1rem; color: var(--text-primary);
+}
+.memory-modal .mem-row {
+    display: flex; flex-direction: column; gap: 4px;
+    margin-bottom: 12px;
+}
+.memory-modal label {
+    font-size: 0.72rem; color: var(--text-muted);
+}
+.memory-modal input, .memory-modal select, .memory-modal textarea {
+    padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border-glass);
+    background: rgba(255,255,255,0.04);
+    color: var(--text-primary); font-size: 0.82rem;
+    font-family: var(--font-body); outline: none;
+}
+.memory-modal input:focus, .memory-modal select:focus, .memory-modal textarea:focus {
+    border-color: var(--accent-indigo);
+}
+.memory-modal .mem-actions {
+    display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px;
+}
+.memory-modal .mem-facts {
+    margin-top: 18px; border-top: 1px solid var(--border-glass); padding-top: 14px;
+}
+.memory-modal .mem-fact {
+    display: flex; gap: 8px; align-items: flex-start;
+    padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+    font-size: 0.78rem; color: var(--text-secondary);
+}
+.memory-modal .mem-fact .fact-body { flex: 1; }
+.memory-modal .mem-fact .fact-cat {
+    font-size: 0.65rem; color: var(--text-muted); margin-bottom: 2px;
+}
+.btn-ghost {
+    padding: 7px 14px; border-radius: 8px;
+    border: 1px solid var(--border-btn);
+    background: var(--bg-btn-glass);
+    color: var(--text-secondary); cursor: pointer;
+    font-size: 0.78rem; font-family: var(--font-body);
+}
+.btn-primary-sm {
+    padding: 7px 14px; border-radius: 8px;
+    border: 1px solid rgba(129,140,248,0.4);
+    background: linear-gradient(135deg, rgba(129,140,248,0.85), rgba(167,139,250,0.85));
+    color: white; cursor: pointer;
+    font-size: 0.78rem; font-family: var(--font-body);
+}
+.header-icon-btn {
+    width: 36px; height: 36px; border-radius: 10px;
+    border: 1px solid var(--border-btn);
+    background: var(--bg-btn-glass);
+    color: var(--text-secondary); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.95rem;
+    backdrop-filter: blur(10px);
+    transition: all 0.2s;
+}
+.header-icon-btn:hover {
+    color: var(--accent-indigo);
+    border-color: var(--accent-indigo);
+}
+
+/* ═══ Export Button ═══ */
 
 .forecast-card {
     flex: 1;
@@ -1144,6 +1596,15 @@ body {
 .stagger-5 { animation-delay: 0.25s; }
 .stagger-6 { animation-delay: 0.3s; }
 
+/* ═══ Reduced Motion ═══ */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
 /* ═══ Responsive ═══ */
 @media (max-width: 900px) {
     .app-container { grid-template-columns: 1fr; grid-template-rows: auto 1fr 1fr; height: auto; min-height: 100vh; }
@@ -1161,6 +1622,8 @@ body {
 <body>
 
 <!-- Background Canvas -->
+<div class="aurora"></div>
+<div class="aurora aurora-2"></div>
 <canvas id="weatherCanvas"></canvas>
 <div class="grain"></div>
 
@@ -1182,6 +1645,7 @@ body {
             </div>
         </div>
         <div class="header-right">
+            <button class="header-icon-btn" id="btnMemory" title="天机记忆库">🧠</button>
             <button class="theme-toggle" id="themeToggle" title="切换主题">🌙</button>
             <div class="header-time">
                 <div class="time-display" id="clockDisplay">--:--:--</div>
@@ -1195,6 +1659,9 @@ body {
         <div class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <button class="btn-new-chat" id="btnNewChat">＋ 新对话</button>
+            </div>
+            <div class="session-search-wrap">
+                <input type="search" class="session-search" id="sessionSearch" placeholder="搜索会话…" autocomplete="off">
             </div>
             <div class="session-list" id="sessionList"></div>
         </div>
@@ -1224,6 +1691,9 @@ body {
             <div class="input-row">
                 <input type="text" class="chat-input" id="chatInput" placeholder="告诉我你想去哪里旅行..." autocomplete="off">
                 <button class="btn-mic" id="btnMic" title="语音输入">🎤</button>
+                <button class="btn-stop" id="btnStop" title="停止生成" style="display:none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                </button>
                 <button class="btn-send" id="btnSend" title="发送">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                 </button>
@@ -1245,9 +1715,15 @@ body {
 
     <!-- Dashboard -->
     <div class="dashboard" id="dashboard">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <span class="location-badge" id="locationBadge" onclick="useMyLocation()"><span class="loc-dot"></span> 获取我的位置</span>
-            <button class="btn-export" onclick="exportGuide()">📥 导出攻略</button>
+        <div class="dash-toolbar">
+            <div class="export-menu" id="exportMenu">
+                <button class="btn-export" id="btnExportToggle" type="button">📥 导出攻略 ▾</button>
+                <div class="export-dropdown">
+                    <button type="button" data-export="md">📄 Markdown 完整版</button>
+                    <button type="button" data-export="wechat">💬 微信可读文本</button>
+                    <button type="button" data-export="simple">🗒️ 简版攻略</button>
+                </div>
+            </div>
         </div>
         <div class="map-container" id="mapContainer" style="display:none;"></div>
         <div class="empty-state" id="emptyState">
@@ -1258,6 +1734,41 @@ body {
         <div id="dashboardContent" style="display:none;"></div>
     </div>
 
+</div>
+
+<!-- 天机记忆编辑弹层 -->
+<div class="modal-overlay" id="memoryModal">
+    <div class="memory-modal" role="dialog" aria-label="天机记忆库">
+        <h3>🧠 天机 · 记忆库</h3>
+        <div class="mem-row">
+            <label>姓名</label>
+            <input id="memName" placeholder="可选">
+        </div>
+        <div class="mem-row">
+            <label>常驻 / 家乡城市</label>
+            <input id="memHome" placeholder="如：罗定">
+        </div>
+        <div class="mem-row">
+            <label>体质偏好</label>
+            <select id="memClothing">
+                <option value="normal">普通</option>
+                <option value="cold_sensitive">怕冷</option>
+                <option value="heat_sensitive">怕热</option>
+            </select>
+        </div>
+        <div class="mem-row">
+            <label>备注</label>
+            <textarea id="memNotes" rows="2" placeholder="如：喜欢下雨天"></textarea>
+        </div>
+        <div class="mem-actions">
+            <button type="button" class="btn-ghost" id="memCancel">关闭</button>
+            <button type="button" class="btn-primary-sm" id="memSave">保存画像</button>
+        </div>
+        <div class="mem-facts">
+            <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:8px;">记忆事实（可删除错误条目）</div>
+            <div id="memFactsList"></div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -1336,6 +1847,9 @@ class Particle {
             this.speedX = (Math.random() - 0.5) * 0.3;
             this.size = Math.random() * 2.5 + 1;
             this.pulse = Math.random() * Math.PI * 2;
+            // 琥珀为主，点缀靛蓝/紫/天蓝
+            const palette = ['251, 191, 36', '251, 191, 36', '129, 140, 248', '167, 139, 250', '56, 189, 248'];
+            this.rgb = palette[Math.floor(Math.random() * palette.length)];
         }
     }
     update() {
@@ -1369,9 +1883,10 @@ class Particle {
             ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
             ctx.fill();
         } else if (this.type === 'firefly') {
-            ctx.fillStyle = `rgba(251, 191, 36, ${this.opacity})`;
+            const rgb = this.rgb || '251, 191, 36';
+            ctx.fillStyle = `rgba(${rgb}, ${this.opacity})`;
             ctx.shadowBlur = 15;
-            ctx.shadowColor = 'rgba(251, 191, 36, 0.4)';
+            ctx.shadowColor = `rgba(${rgb}, 0.4)`;
             ctx.beginPath();
             ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
             ctx.fill();
@@ -1394,16 +1909,124 @@ function initParticles(type) {
     }
 }
 
+// ═══ 流星 ═══
+const meteors = [];
+let nextMeteorAt = performance.now() + 2500;
+
+function spawnMeteor() {
+    const fromLeft = Math.random() < 0.5;
+    meteors.push({
+        x: fromLeft
+            ? Math.random() * canvas.width * 0.35
+            : canvas.width * 0.65 + Math.random() * canvas.width * 0.35,
+        y: -20 + Math.random() * canvas.height * 0.3,
+        vx: (fromLeft ? 1 : -1) * (5.5 + Math.random() * 4),
+        vy: 3 + Math.random() * 2.5,
+        life: 1,
+        decay: 0.011 + Math.random() * 0.008,
+    });
+}
+
+function updateMeteors(now) {
+    // 雨雪天气不出现流星
+    if (currentWeatherType === 'rain' || currentWeatherType === 'snow') {
+        meteors.length = 0;
+        return;
+    }
+    if (now >= nextMeteorAt) {
+        spawnMeteor();
+        nextMeteorAt = now + 4000 + Math.random() * 5000;
+    }
+    const dim = document.documentElement.getAttribute('data-theme') === 'light' ? 0.4 : 1;
+    ctx.save();
+    for (let i = meteors.length - 1; i >= 0; i--) {
+        const m = meteors[i];
+        m.x += m.vx; m.y += m.vy; m.life -= m.decay;
+        if (m.life <= 0 || m.y > canvas.height + 80 || m.x < -140 || m.x > canvas.width + 140) {
+            meteors.splice(i, 1);
+            continue;
+        }
+        const speed = Math.hypot(m.vx, m.vy);
+        const tail = 95 * m.life;
+        const tx = m.x - (m.vx / speed) * tail;
+        const ty = m.y - (m.vy / speed) * tail;
+        const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+        grad.addColorStop(0, `rgba(255, 255, 255, ${0.75 * m.life * dim})`);
+        grad.addColorStop(0.25, `rgba(196, 208, 255, ${0.32 * m.life * dim})`);
+        grad.addColorStop(1, 'rgba(196, 208, 255, 0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        // 头部亮点
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.85 * m.life * dim})`;
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+}
+
 function animateParticles() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // 萤火虫之间绘制极淡的星座连线
+    if (currentWeatherType === 'firefly' && particles.length > 1) {
+        const LINK_DIST = 130;
+        ctx.save();
+        for (let i = 0; i < particles.length; i++) {
+            for (let j = i + 1; j < particles.length; j++) {
+                const a = particles[i], b = particles[j];
+                const dx = a.x - b.x, dy = a.y - b.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < LINK_DIST * LINK_DIST) {
+                    const alpha = (1 - Math.sqrt(d2) / LINK_DIST) * 0.055;
+                    ctx.strokeStyle = `rgba(129, 140, 248, ${alpha})`;
+                    ctx.lineWidth = 0.6;
+                    ctx.beginPath();
+                    ctx.moveTo(a.x, a.y);
+                    ctx.lineTo(b.x, b.y);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.restore();
+    }
     particles.forEach(p => { p.update(); p.draw(); });
+    updateMeteors(performance.now());
     requestAnimationFrame(animateParticles);
 }
 
 initParticles('firefly');
 animateParticles();
 
+// ═══ 环境光斑鼠标视差 ═══
+(function orbParallax() {
+    const orbs = document.querySelectorAll('.ambient-orb');
+    if (!orbs.length) return;
+    let tx = 0, ty = 0, px = 0, py = 0;
+    window.addEventListener('mousemove', (e) => {
+        tx = e.clientX / window.innerWidth - 0.5;
+        ty = e.clientY / window.innerHeight - 0.5;
+    });
+    (function loop() {
+        px += (tx - px) * 0.03;
+        py += (ty - py) * 0.03;
+        orbs.forEach((o, i) => {
+            const depth = (i + 1) * 12;
+            o.style.translate = `${(-px * depth).toFixed(1)}px ${(-py * depth).toFixed(1)}px`;
+        });
+        requestAnimationFrame(loop);
+    })();
+})();
+
 function updateParticlesForWeather(weather) {
+    if (!weather) return;
     let type = 'firefly';
     if (weather.includes('雨') || weather.includes('阵雨')) type = 'rain';
     else if (weather.includes('雪')) type = 'snow';
@@ -1414,6 +2037,12 @@ function updateParticlesForWeather(weather) {
 
 // ═══ Markdown parser ═══
 function md(text) {
+    if (!text) return '';
+    // 过滤 MiMo 模型可能输出的 XML 工具调用文本
+    text = text.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, '')
+               .replace(/<tool_call>[\s\S]*?<\/tool_call>/g, '')
+               .replace(/<function=[\s\S]*?<\/function>/g, '')
+               .trim();
     if (!text) return '';
     // Escape HTML
     let s = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1516,31 +2145,162 @@ const dashboardContent = document.getElementById('dashboardContent');
 
 let isProcessing = false;
 let currentSessionId = null;
+let currentAbortController = null;
+let lastUserQuery = '';
+let _allSessionsCache = [];
+let _sessionSearchQuery = '';
+
+// ═══ 置顶会话（localStorage） ═══
+function getPinnedIds() {
+    try { return JSON.parse(localStorage.getItem('pinnedSessions') || '[]'); } catch(e) { return []; }
+}
+function setPinnedIds(ids) {
+    localStorage.setItem('pinnedSessions', JSON.stringify(ids.slice(0, 30)));
+}
+function togglePinSession(sid) {
+    const ids = getPinnedIds();
+    const i = ids.indexOf(sid);
+    if (i >= 0) ids.splice(i, 1); else ids.unshift(sid);
+    setPinnedIds(ids);
+    loadSessionListDOM(_allSessionsCache);
+}
+
+// ═══ 收藏清单（localStorage） ═══
+function getFavorites() {
+    try { return JSON.parse(localStorage.getItem('travelFavorites') || '[]'); } catch(e) { return []; }
+}
+function setFavorites(list) {
+    localStorage.setItem('travelFavorites', JSON.stringify(list.slice(0, 50)));
+}
+function favKey(item) {
+    return `${item.city || ''}|${item.name || ''}`;
+}
+function isFavorited(item) {
+    const k = favKey(item);
+    return getFavorites().some(f => favKey(f) === k);
+}
+function toggleFavorite(item) {
+    const list = getFavorites();
+    const k = favKey(item);
+    const idx = list.findIndex(f => favKey(f) === k);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.unshift({
+        name: item.name, city: item.city || '', category: item.category || '',
+        address: item.address || '', rating: item.rating || '',
+        location: item.location || '', savedAt: new Date().toISOString()
+    });
+    setFavorites(list);
+    renderFavoritesSection();
+    return idx < 0;
+}
+function removeFavorite(name, city) {
+    setFavorites(getFavorites().filter(f => !(f.name === name && (f.city || '') === (city || ''))));
+    renderFavoritesSection();
+}
+function renderFavoritesSection() {
+    const list = getFavorites();
+    let box = document.getElementById('favListBox');
+    if (!box) {
+        // 插在 map 之后、empty/content 之前
+        const dash = document.getElementById('dashboard');
+        const map = document.getElementById('mapContainer');
+        box = document.createElement('div');
+        box.id = 'favListBox';
+        if (map && map.nextSibling) dash.insertBefore(box, map.nextSibling);
+        else dash.appendChild(box);
+    }
+    if (!list.length) {
+        box.innerHTML = '';
+        box.style.display = 'none';
+        return;
+    }
+    box.style.display = 'block';
+    let html = `<div class="section-title">⭐ 我的清单 <span style="font-weight:400;font-size:0.72rem;color:var(--text-muted);">(${list.length})</span></div>`;
+    for (const f of list.slice(0, 12)) {
+        const meta = [f.city, f.category, f.rating ? `⭐${f.rating}` : ''].filter(Boolean).join(' · ');
+        html += `<div class="fav-list-card">
+            <div class="fav-info">
+                <div class="fav-name">${f.name}</div>
+                <div class="fav-meta">${meta}${f.address ? ' · ' + String(f.address).slice(0, 24) : ''}</div>
+            </div>
+            <button class="fav-remove" title="取消收藏" data-name="${String(f.name).replace(/"/g,'&quot;')}" data-city="${String(f.city||'').replace(/"/g,'&quot;')}">✕</button>
+        </div>`;
+    }
+    box.innerHTML = html;
+    box.querySelectorAll('.fav-remove').forEach(btn => {
+        btn.addEventListener('click', () => removeFavorite(btn.dataset.name, btn.dataset.city));
+    });
+}
 
 // ═══ Session Management ═══
+function _buildSessionItem(s) {
+    const sid = s.id;
+    const pinned = getPinnedIds().includes(sid);
+    const item = document.createElement('div');
+    item.className = 'session-item' + (sid === currentSessionId ? ' active' : '') + (pinned ? ' pinned' : '');
+    item.dataset.id = sid;
+    item.innerHTML = `
+        <button class="pin-btn" title="${pinned ? '取消置顶' : '置顶'}">${pinned ? '📌' : '📍'}</button>
+        <span class="session-title">${s.title || '新对话'}</span>
+        <span class="session-meta"><span class="session-count">${s.msg_count || 0}</span><button class="session-delete" title="删除">✕</button></span>`;
+    item.addEventListener('click', (e) => {
+        if (e.target.closest('.session-delete') || e.target.closest('.pin-btn')) return;
+        switchSession(sid);
+    });
+    item.querySelector('.pin-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        togglePinSession(sid);
+    });
+    item.querySelector('.session-delete').addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteSession(sid);
+    });
+    item.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        renameSessionPrompt(sid, s.title);
+    });
+    return item;
+}
+
 function loadSessionListDOM(sessions) {
+    _allSessionsCache = sessions || [];
     sessionList.innerHTML = '';
-    let lastDate = '';
-    for (const s of sessions) {
-        const dateStr = s.updated ? s.updated.slice(0, 10) : '';
-        if (dateStr && dateStr !== lastDate) {
-            lastDate = dateStr;
-            const dateDiv = document.createElement('div');
-            dateDiv.className = 'session-date';
-            dateDiv.textContent = dateStr;
-            sessionList.appendChild(dateDiv);
-        }
-        const item = document.createElement('div');
-        item.className = 'session-item' + (s.id === currentSessionId ? ' active' : '');
-        item.dataset.id = s.id;
-        item.innerHTML = `
-            <span class="session-title">${s.title || '新对话'}</span>
-            <span class="session-count">${s.msg_count || 0}</span>
-            <button class="session-delete" title="删除">✕</button>`;
-        item.querySelector('.session-title').onclick = () => switchSession(s.id);
-        item.querySelector('.session-delete').onclick = (e) => { e.stopPropagation(); deleteSession(s.id); };
-        item.oncontextmenu = (e) => { e.preventDefault(); renameSessionPrompt(s.id, s.title); };
-        sessionList.appendChild(item);
+    const q = (_sessionSearchQuery || '').trim().toLowerCase();
+    let filtered = _allSessionsCache;
+    if (q) {
+        filtered = filtered.filter(s => (s.title || '').toLowerCase().includes(q));
+    }
+    const pinnedSet = new Set(getPinnedIds());
+    const pinned = filtered.filter(s => pinnedSet.has(s.id));
+    const rest = filtered.filter(s => !pinnedSet.has(s.id));
+
+    if (pinned.length) {
+        const lab = document.createElement('div');
+        lab.className = 'session-date pinned-label';
+        lab.textContent = '置顶';
+        sessionList.appendChild(lab);
+        pinned.forEach(s => sessionList.appendChild(_buildSessionItem(s)));
+    }
+
+    const groups = new Map();
+    for (const s of rest) {
+        const dateStr = s.updated ? s.updated.slice(0, 10) : '未知日期';
+        if (!groups.has(dateStr)) groups.set(dateStr, []);
+        groups.get(dateStr).push(s);
+    }
+    for (const [dateStr, items] of groups) {
+        if (items.length === 0) continue;
+        const dateDiv = document.createElement('div');
+        dateDiv.className = 'session-date';
+        dateDiv.textContent = dateStr;
+        sessionList.appendChild(dateDiv);
+        items.forEach(s => sessionList.appendChild(_buildSessionItem(s)));
+    }
+    if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.className = 'session-date';
+        empty.textContent = q ? '无匹配会话' : '暂无会话';
+        sessionList.appendChild(empty);
     }
 }
 
@@ -1554,51 +2314,61 @@ async function loadSessionList() {
 
 async function createNewSession() {
     try {
+        // 定位是全局记忆，新会话不应清除
+        resetDashboard();
         const res = await fetch('/api/sessions/new', { method: 'POST' });
         const data = await res.json();
         currentSessionId = data.session_id;
         chatMessages.innerHTML = '';
         chatMessages.appendChild(thinkingIndicator);
         addWelcomeMessage();
-        emptyState.style.display = 'flex';
-        dashboardContent.style.display = 'none';
-        dashboardContent.innerHTML = '';
-        // 直接在侧边栏顶部插入新会话
-        const item = document.createElement('div');
-        item.className = 'session-item active';
-        item.dataset.id = currentSessionId;
-        item.innerHTML = `
-            <span class="session-title">新对话</span>
-            <span class="session-count">0</span>
-            <button class="session-delete" title="删除">✕</button>`;
-        item.querySelector('.session-title').onclick = () => switchSession(currentSessionId);
-        item.querySelector('.session-delete').onclick = (e) => { e.stopPropagation(); deleteSession(currentSessionId); };
-        // 移除其他 active
         sessionList.querySelectorAll('.active').forEach(el => el.classList.remove('active'));
+        const item = _buildSessionItem({ id: data.session_id, title: '新对话', msg_count: 0 });
+        item.classList.add('active');
         sessionList.prepend(item);
     } catch(e) { console.warn('创建会话失败:', e); }
 }
 
-async function switchSession(sessionId) {
-    if (sessionId === currentSessionId) return;
-    // 如果当前是空白会话，切换时删除它
-    const prevId = currentSessionId;
-    if (prevId) {
-        const prevEl = sessionList.querySelector(`[data-id="${prevId}"]`);
-        if (prevEl) {
-            const count = prevEl.querySelector('.session-count');
-            if (count && count.textContent === '0') {
-                prevEl.remove();
-                fetch(`/api/sessions/${prevId}`, { method: 'DELETE' }).catch(()=>{});
-            }
+function resetDashboard() {
+    // 只清空 POI 标记，不清除定位标记和坐标
+    if (amap) {
+        markers.forEach(m => amap.remove(m));
+        markers = [];
+        if (savedLocationPos) {
+            addCurrentLocationMarker(savedLocationPos);
         }
     }
-    currentSessionId = sessionId;
-    document.querySelectorAll('.session-item').forEach(el => {
-        el.classList.toggle('active', el.dataset.id === sessionId);
-    });
+    document.getElementById('mapContainer').style.display = 'none';
+    emptyState.style.display = 'flex';
+    dashboardContent.style.display = 'none';
+    dashboardContent.innerHTML = '';
+}
+
+let _switchingSession = false;  // 防止并发切换
+
+// 带超时的 fetch
+function fetchWithTimeout(url, options = {}, timeout = 8000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+async function switchSession(sessionId) {
+    if (sessionId === currentSessionId) return;
+    if (_switchingSession) return;
+    // 如果正在发送消息，先中止
+    if (isProcessing && currentAbortController) {
+        currentAbortController.abort();
+        await new Promise(r => setTimeout(r, 200));
+    }
+    _switchingSession = true;
     try {
-        const res = await fetch(`/api/sessions/${sessionId}`);
+        resetDashboard();
+        currentSessionId = sessionId;
+        document.querySelectorAll('.session-item').forEach(el => {
+            el.classList.toggle('active', el.dataset.id === sessionId);
+        });
+        const res = await fetchWithTimeout(`/api/sessions/${sessionId}`);
         const data = await res.json();
         if (data.error) return;
         const session = data.session;
@@ -1613,22 +2383,44 @@ async function switchSession(sessionId) {
         } else {
             const frag = document.createDocumentFragment();
             for (const m of msgs) {
-                if (m.role === 'user' || m.role === 'assistant') {
-                    const el = createMessageEl(m.role, m.content);
-                    frag.appendChild(el);
+                if (m.role === 'user') {
+                    frag.appendChild(createMessageEl('user', m.content));
+                    continue;
                 }
-                if (m.role === 'assistant' && m.tool_calls) {
-                    for (const tc of m.tool_calls) {
-                        frag.appendChild(createMessageEl('tool', '', { name: tc.name, emoji: tc.emoji }));
+                if (m.role === 'assistant') {
+                    // 工具组放在回复前，与流式顺序一致
+                    if (m.tool_calls && m.tool_calls.length) {
+                        const group = createToolsGroupEl(_toolsDefaultOpen());
+                        for (const tc of m.tool_calls) {
+                            appendToolToGroup(group, tc.name, tc.emoji);
+                        }
+                        frag.appendChild(group);
+                    }
+                    if ((m.content || '').trim()) {
+                        const el = createMessageEl('assistant', m.content);
+                        attachFollowUps(el, { tools: m.tool_calls || [], reply: m.content });
+                        frag.appendChild(el);
                     }
                 }
             }
             chatMessages.insertBefore(frag, thinkingIndicator);
-            const lastWithTools = [...msgs].reverse().find(m => m.tool_calls && m.tool_calls.length > 0);
-            if (lastWithTools) {
-                emptyState.style.display = 'none';
-                dashboardContent.style.display = 'block';
-                updateDashboard(lastWithTools.tool_calls);
+            // 从所有消息中收集所有 tool_calls，用于仪表盘渲染
+            const allToolCalls = [];
+            for (const m of msgs) {
+                if (m.tool_calls && m.tool_calls.length > 0) {
+                    allToolCalls.push(...m.tool_calls);
+                }
+            }
+            if (allToolCalls.length > 0) {
+                try {
+                    emptyState.style.display = 'none';
+                    dashboardContent.style.display = 'block';
+                    updateDashboard(allToolCalls);
+                } catch(e) {
+                    console.warn('仪表盘渲染失败:', e);
+                    emptyState.style.display = 'flex';
+                    dashboardContent.style.display = 'none';
+                }
             } else {
                 emptyState.style.display = 'flex';
                 dashboardContent.style.display = 'none';
@@ -1637,6 +2429,7 @@ async function switchSession(sessionId) {
         }
         chatMessages.scrollTop = chatMessages.scrollHeight;
     } catch(e) { console.warn('切换会话失败:', e); }
+    finally { _switchingSession = false; }
 }
 
 async function deleteSession(sessionId) {
@@ -1688,7 +2481,7 @@ function createMessageEl(role, content, extra) {
     div.className = `message ${role}`;
     let label = role === 'user' ? '你' : role === 'assistant' ? '小九' : '工具调用';
     let bubbleContent = role === 'tool' && extra
-        ? `<div class="tool-card"><div class="tool-card-name"><span class="tool-dot"></span>${extra.emoji} ${extra.name}</div></div>`
+        ? `<div class="tool-card"><span class="tool-dot"></span>${extra.emoji || ''} ${extra.name}</div>`
         : md(content);
     const copyBtn = (role === 'user' || role === 'assistant')
         ? `<button class="msg-copy" onclick="copyMsg(this)" title="复制">📋</button>` : '';
@@ -1696,9 +2489,149 @@ function createMessageEl(role, content, extra) {
     return div;
 }
 
-function addMessage(role, content, extra) {
-    const div = createMessageEl(role, content, extra);
+function _toolsDefaultOpen() {
+    return localStorage.getItem('toolsExpanded') === '1';
+}
 
+function createToolsGroupEl(open) {
+    const div = document.createElement('div');
+    div.className = 'message tools-group' + (open ? ' open' : '');
+    div.innerHTML = `
+        <button type="button" class="tools-toggle" title="展开/折叠工具调用">
+            <span class="tools-chevron">▸</span>
+            <span class="tools-summary">调用了 0 个工具</span>
+        </button>
+        <div class="tools-body"></div>`;
+    div.querySelector('.tools-toggle').addEventListener('click', () => {
+        const next = !div.classList.contains('open');
+        div.classList.toggle('open', next);
+        localStorage.setItem('toolsExpanded', next ? '1' : '0');
+    });
+    return div;
+}
+
+function _updateToolsSummary(group) {
+    const n = group.querySelectorAll('.tool-card').length;
+    const el = group.querySelector('.tools-summary');
+    if (el) el.textContent = n === 1 ? '调用了 1 个工具' : `调用了 ${n} 个工具`;
+}
+
+function appendToolToGroup(group, name, emoji) {
+    const card = document.createElement('span');
+    card.className = 'tool-card';
+    card.innerHTML = `<span class="tool-dot"></span>${emoji || ''} ${name}`;
+    group.querySelector('.tools-body').appendChild(card);
+    _updateToolsSummary(group);
+}
+
+/** 流式过程中追加工具：连续工具合并到同一折叠组，流式时临时展开 */
+function addToolCall(name, emoji) {
+    const prev = thinkingIndicator.previousElementSibling;
+    let group;
+    if (prev && prev.classList.contains('tools-group')) {
+        group = prev;
+    } else {
+        group = createToolsGroupEl(true); // 流式中展开以便看到进度
+        chatMessages.insertBefore(group, thinkingIndicator);
+    }
+    appendToolToGroup(group, name, emoji);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+/** 一轮结束后按用户偏好折叠工具组 */
+function collapseToolsGroups() {
+    if (_toolsDefaultOpen()) return;
+    chatMessages.querySelectorAll('.tools-group.open').forEach(g => g.classList.remove('open'));
+}
+
+function addMessage(role, content, extra) {
+    if (role === 'tool' && extra) {
+        addToolCall(extra.name, extra.emoji);
+        return;
+    }
+    const div = createMessageEl(role, content, extra);
+    chatMessages.insertBefore(div, thinkingIndicator);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    return div;
+}
+
+/** 助手回复下方的一键追问 */
+function attachFollowUps(msgEl, ctx = {}) {
+    if (!msgEl || msgEl.querySelector('.msg-actions')) return;
+    const tools = (ctx.tools || []).map(t => t.name || t);
+    const reply = ctx.reply || '';
+    const actions = [];
+    const hasPlaces = tools.includes('search_places') || /景点|美食|酒店|民宿/.test(reply);
+    const hasWeather = tools.some(n => ['get_weather','get_forecast','get_air_quality'].includes(n)) || /天气|气温/.test(reply);
+    const hasRoute = tools.includes('get_travel_route');
+
+    if (hasPlaces) {
+        actions.push({ label: '🏨 查周边酒店', text: '附近有什么不错的酒店或民宿？' });
+        actions.push({ label: '🍜 推荐美食', text: '顺便推荐几家当地特色美食' });
+    }
+    if (hasWeather) {
+        actions.push({ label: '👔 穿什么', text: '根据这个天气，出门穿什么比较合适？' });
+        actions.push({ label: '📅 未来三天', text: '再看看未来三天的天气预报' });
+    }
+    if (hasRoute) {
+        actions.push({ label: '🚌 换公交', text: '改成公共交通怎么走？' });
+    }
+    if (!actions.length) {
+        actions.push({ label: '🗺️ 做个两日游', text: '帮我规划一个两日游行程' });
+        actions.push({ label: '🌤️ 查当地天气', text: '当地现在天气怎么样？' });
+    }
+    actions.push({ label: '💾 记一下', text: '帮我把刚才说的偏好记到记忆里' });
+    actions.push({ label: '📥 导出这份', action: 'export' });
+
+    const bar = document.createElement('div');
+    bar.className = 'msg-actions';
+    for (const a of actions.slice(0, 5)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'msg-action-chip';
+        btn.textContent = a.label;
+        btn.addEventListener('click', () => {
+            if (a.action === 'export') {
+                exportGuide('md');
+            } else {
+                sendMessage(a.text);
+            }
+        });
+        bar.appendChild(btn);
+    }
+    msgEl.appendChild(bar);
+}
+
+/** 失败消息 + 重试 */
+function addErrorWithRetry(message, retryText) {
+    const div = document.createElement('div');
+    div.className = 'message assistant';
+    div.innerHTML = `<div class="msg-label">小九</div><div class="msg-bubble">${md('⚠️ ' + message)}</div>`;
+    const bar = document.createElement('div');
+    bar.className = 'msg-actions';
+    if (retryText) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'msg-action-chip retry';
+        retry.textContent = '🔄 重试上一问';
+        retry.addEventListener('click', () => sendMessage(retryText));
+        bar.appendChild(retry);
+    }
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'msg-action-chip';
+    refresh.textContent = '🔃 刷新会话';
+    refresh.addEventListener('click', async () => {
+        if (currentSessionId) {
+            const sid = currentSessionId;
+            currentSessionId = null; // 允许强制重载
+            await switchSession(sid);
+        } else {
+            location.reload();
+        }
+    });
+    bar.appendChild(refresh);
+    div.appendChild(bar);
     chatMessages.insertBefore(div, thinkingIndicator);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -1732,14 +2665,24 @@ function fallbackCopy(text, btn) {
 }
 
 // ═══ Send message (SSE 流式) ═══
+
 async function sendMessage(text) {
     if (isProcessing) return;
     text = text || chatInput.value.trim();
     if (!text) return;
 
+    lastUserQuery = text;
     chatInput.value = '';
+    btnSend.classList.remove('ready');
     isProcessing = true;
-    btnSend.disabled = true;
+    btnSend.style.display = 'none';
+    btnStop.style.display = 'grid';
+    currentAbortController = new AbortController();
+
+    // 问当前位置/附近时：立刻申请实时定位（与 Agent 并行，不阻塞发送）
+    if (/我在哪|我的位置|现在在哪|定位|附近有什么|附近的/.test(text)) {
+        prefetchRealtimeLocation();
+    }
 
     // 移除欢迎页
     const welcome = chatMessages.querySelector('.welcome-screen');
@@ -1755,24 +2698,61 @@ async function sendMessage(text) {
     let fullReply = '';
     const toolCalls = [];
 
+    // token 渲染节流：高频 token 合并到每 50ms 一次 DOM 写入，
+    // 避免长回答时 O(n²) 的 textContent 重写和逐 token 强制重排
+    let tokenRenderTimer = null;
+    function scheduleTokenRender() {
+        if (tokenRenderTimer) return;
+        tokenRenderTimer = setTimeout(() => {
+            tokenRenderTimer = null;
+            if (assistantBubble) {
+                assistantBubble.textContent = fullReply;
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }
+        }, 50);
+    }
+    function flushTokenRender() {
+        if (tokenRenderTimer) { clearTimeout(tokenRenderTimer); tokenRenderTimer = null; }
+        if (assistantBubble) assistantBubble.textContent = fullReply;
+    }
+
     try {
         const res = await fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: text, session_id: currentSessionId })
+            body: JSON.stringify({ message: text, session_id: currentSessionId }),
+            signal: currentAbortController.signal
         });
+
+        // 非 SSE 的正常错误响应（如 409 上一条还在生成 / 400 参数错误）
+        if (!res.ok) {
+            let errMsg = `请求失败 (${res.status})`;
+            try { const d = await res.json(); if (d && d.error) errMsg = d.error; } catch(e) {}
+            thinkingIndicator.classList.remove('active');
+            addErrorWithRetry(errMsg, lastUserQuery);
+            return;
+        }
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+        let lastActivity = Date.now();
 
         while (true) {
-            const { done, value } = await reader.read();
+            // 300秒无响应才判定超时（复杂行程规划含多轮思考，可能超过两分钟）
+            // 即使前端超时放弃，后端生成线程仍会跑完并把回复存进会话，刷新即可看到
+            const readPromise = reader.read();
+            let readTimer;
+            const timeoutPromise = new Promise((_, reject) =>
+                readTimer = setTimeout(() => reject(new Error('等待响应超时，回复将在后台继续生成，稍后刷新会话即可查看')), 300000));
+            const { done, value } = await Promise.race([readPromise, timeoutPromise]);
+            clearTimeout(readTimer);
             if (done) break;
+            lastActivity = Date.now();
 
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
-            buffer = lines.pop(); // 保留未完成的行
+            buffer = lines.pop();
 
             for (const line of lines) {
                 if (!line.startsWith('data: ')) continue;
@@ -1781,12 +2761,10 @@ async function sendMessage(text) {
                 try { event = JSON.parse(jsonStr); } catch(e) { continue; }
 
                 if (event.type === 'tool') {
-                    // 工具调用通知
                     thinkingIndicator.classList.remove('active');
-                    addMessage('tool', '', { name: event.name, emoji: event.emoji });
+                    addToolCall(event.name, event.emoji);
 
                 } else if (event.type === 'token') {
-                    // 流式文本 token
                     thinkingIndicator.classList.remove('active');
                     if (!assistantDiv) {
                         assistantDiv = document.createElement('div');
@@ -1801,41 +2779,71 @@ async function sendMessage(text) {
                         assistantBubble = assistantDiv.querySelector('.stream-text');
                     }
                     fullReply += event.content;
-                    assistantBubble.textContent = fullReply;
-                    chatMessages.scrollTop = chatMessages.scrollHeight;
+                    scheduleTokenRender();
 
                 } else if (event.type === 'done') {
-                    // 流结束
                     thinkingIndicator.classList.remove('active');
+                    flushTokenRender();
                     if (assistantBubble) {
                         assistantBubble.innerHTML = md(fullReply);
                     }
                     if (event.session_id) currentSessionId = event.session_id;
                     if (event.tool_calls && event.tool_calls.length > 0) {
                         updateDashboard(event.tool_calls);
+                        checkAndTriggerLocation(event.tool_calls);
                     }
-                    // 实时更新侧边栏标题
+                    collapseToolsGroups();
+                    if (assistantDiv) {
+                        attachFollowUps(assistantDiv, {
+                            tools: event.tool_calls || [],
+                            reply: fullReply,
+                            userQuery: text
+                        });
+                    }
                     if (event.title) {
                         const el = sessionList.querySelector(`[data-id="${event.session_id}"] .session-title`);
                         if (el && el.textContent === '新对话') el.textContent = event.title;
                     }
+                    isProcessing = false;
+                    btnSend.style.display = 'grid';
+                    btnStop.style.display = 'none';
+                    currentAbortController = null;
+                    loadSessionList();
 
                 } else if (event.type === 'error') {
                     thinkingIndicator.classList.remove('active');
-                    addMessage('assistant', `❌ ${event.message}`);
+                    flushTokenRender();
+                    addErrorWithRetry(event.message || '未知错误', lastUserQuery);
+                    isProcessing = false;
+                    btnSend.style.display = 'grid';
+                    btnStop.style.display = 'none';
+                    currentAbortController = null;
                 }
             }
         }
     } catch (err) {
         thinkingIndicator.classList.remove('active');
-        if (!assistantDiv) {
-            addMessage('assistant', `❌ 网络请求失败: ${err.message}`);
+        flushTokenRender();
+        if (err.name === 'AbortError') {
+            if (assistantBubble) assistantBubble.innerHTML += '<br><em style="color:var(--text-muted);font-size:0.8rem;">（已停止，完整回复稍后可在会话记录中查看）</em>';
+        } else {
+            // 出错时主动断开底层连接，避免悬挂的请求占用资源
+            if (currentAbortController) currentAbortController.abort();
+            if (assistantBubble) {
+                // 已有部分内容：保留并在末尾提示，不整块覆盖成错误消息
+                assistantBubble.innerHTML = md(fullReply) + `<br><em style="color:var(--text-muted);font-size:0.8rem;">⚠️ ${err.message}</em>`;
+            } else {
+                addErrorWithRetry(err.message, lastUserQuery);
+            }
         }
+    } finally {
+        // 无论正常结束、409 提前返回还是异常，都必须恢复发送状态
+        isProcessing = false;
+        btnSend.style.display = 'grid';
+        btnStop.style.display = 'none';
+        currentAbortController = null;
+        chatInput.focus();
     }
-
-    isProcessing = false;
-    btnSend.disabled = false;
-    chatInput.focus();
 }
 
 function summarizeToolResult(tc) {
@@ -1851,22 +2859,17 @@ function summarizeToolResult(tc) {
         return `${r.city} · AQI ${r.aqi} · ${r.category} · PM2.5: ${r.pm2_5}`;
     }
     if (tc.name === 'suggest_clothing') {
+        if (r.plan) return `👗 ${r.city} ${r.days || 0}天穿衣规划已生成`;
         return `穿衣建议: ${r.recommended_clothes?.join('、')}`;
     }
     if (tc.name === 'get_life_index') {
         return `${r.city} 生活指数已获取`;
     }
-    if (tc.name === 'get_sun_rise_set') {
-        return `${r.city} · 日出 ${r.sunrise} · 日落 ${r.sunset}`;
-    }
-    if (tc.name === 'compare_cities') {
-        return `已对比 ${(r.comparison||[]).length} 个城市`;
-    }
     if (tc.name === 'get_weather_warning') {
+        if (r.results) {
+            return r.has_any_warning ? `🚨 ${r.checked_cities?.length || 0}城市中有预警` : `✅ ${r.checked_cities?.length || 0}城市均无预警`;
+        }
         return r.has_warning ? `⚠️ ${r.city} 有${(r.warnings||[]).length}条预警` : `${r.city} 暂无预警`;
-    }
-    if (tc.name === 'get_holiday_weather') {
-        return `${r.city} ${r.weather_trend}`;
     }
     if (tc.name === 'save_memory_fact') {
         return `💾 已记忆: ${r.content || ''}`;
@@ -1874,32 +2877,12 @@ function summarizeToolResult(tc) {
     if (tc.name === 'search_memory_facts') {
         return `🔍 检索到 ${r.count || 0} 条相关记忆`;
     }
-    if (tc.name === 'get_user_profile') {
-        return `👤 用户画像已获取`;
-    }
-    if (tc.name === 'delete_memory_fact') {
-        return `🗑️ 已删除记忆 #${r.fact_id || ''}`;
-    }
-    if (tc.name === 'plan_multi_day_clothing') {
-        return `👗 ${r.city} ${r.days || 0}天穿衣规划已生成`;
-    }
-    if (tc.name === 'check_weather_warnings') {
-        return r.has_any_warning ? `🚨 ${r.checked_cities?.length || 0}城市中有预警` : `✅ ${r.checked_cities?.length || 0}城市均无预警`;
-    }
-    if (tc.name === 'search_pois') {
-        return `📍 ${r.city} 搜索到 ${r.count || 0} 个${r.keyword || ''}相关地点`;
-    }
-    if (tc.name === 'search_scenic') {
-        return `🏔️ ${r.city} 搜索到 ${r.count || 0} 个景点`;
-    }
-    if (tc.name === 'search_food') {
-        return `🍜 ${r.city} 搜索到 ${r.count || 0} 家美食`;
+    if (tc.name === 'search_places') {
+        const emoji = { '景点': '🏔️', '美食': '🍜', '住宿': '🏨' }[r.category] || '📍';
+        return `${emoji} ${r.city} 搜索到 ${r.count || 0} 个${r.category || '地点'}`;
     }
     if (tc.name === 'get_travel_route') {
         return `🚗 ${r.origin} → ${r.destination} ${r.distance || ''} ${r.duration || ''}`;
-    }
-    if (tc.name === 'get_geocode') {
-        return `📌 ${r.formatted_address || r.address}`;
     }
     return JSON.stringify(r).substring(0, 100);
 }
@@ -2004,6 +2987,30 @@ function drawTempChart(forecast) {
 }
 
 // ═══ Budget Calculator ═══
+function renderBudgetFromTool(r) {
+    const days = r['天数'] || r.days || '?';
+    const people = r['人数'] || r.people || 1;
+    const detail = r['费用明细_每人'] || {};
+    let rows = '';
+    for (const [label, info] of Object.entries(detail)) {
+        const sub = info['小计'] || '';
+        const src = info['数据来源'] || '';
+        const ref = info['每晚参考'] || info['每天参考'] || '';
+        rows += `<div class="budget-row">
+            <span class="budget-label">${label}${ref ? `<br><span style="font-size:0.68rem;color:var(--text-muted);font-weight:400;">${ref}</span>` : ''}</span>
+            <span class="budget-value" style="text-align:right;">${sub}<br><span style="font-size:0.65rem;color:var(--text-muted);font-weight:400;">${src}</span></span>
+        </div>`;
+    }
+    const tip = r.disclaimer || r['提示'] || '估算参考，非实时订房/订票报价';
+    return `<div class="budget-card fade-in">
+        <div class="section-title" style="margin-bottom:12px;">💰 预算估算（${r.city || ''} · ${days}天 · ${people}人）</div>
+        ${rows}
+        <div class="budget-total"><span>每人约</span><span class="budget-value">${r['每人总费用'] || '-'}</span></div>
+        <div class="budget-total"><span>总计约</span><span class="budget-value">${r['总费用'] || '-'}</span></div>
+        <div style="font-size:0.7rem;color:var(--accent-amber);margin-top:10px;line-height:1.5;">⚠️ ${tip}</div>
+    </div>`;
+}
+
 function calcBudget(days, persons) {
     const items = [
         { label: '交通（高铁/大巴）', perPerson: days <= 3 ? 300 : 600 },
@@ -2020,74 +3027,310 @@ function calcBudget(days, persons) {
         rows += `<div class="budget-row"><span class="budget-label">${item.label}</span><span class="budget-value">¥${cost}</span></div>`;
     });
     return `<div class="budget-card fade-in">
-        <div class="section-title" style="margin-bottom:12px;">💰 预算估算（${days}天${persons}人）</div>
+        <div class="section-title" style="margin-bottom:12px;">💰 预算粗估（${days}天${persons}人）</div>
         ${rows}
-        <div class="budget-total"><span>总计</span><span class="budget-value">¥${total}</span></div>
-        <div style="font-size:0.7rem;color:var(--text-muted);margin-top:8px;">* 经济型参考，实际费用因城市和个人消费习惯而异</div>
+        <div class="budget-total"><span>总计约</span><span class="budget-value">¥${total}</span></div>
+        <div style="font-size:0.7rem;color:var(--accent-amber);margin-top:8px;">⚠️ 经验模板粗估，非实时订房/订票报价；需要更准请直接问「帮我估一下预算」</div>
     </div>`;
 }
 
 // ═══ Export Guide ═══
-function exportGuide() {
-    const content = dashboardContent.innerText;
-    if (!content) { alert('暂无内容可导出'); return; }
-    const blob = new Blob([`# 小九出行攻略\n\n> 生成时间: ${new Date().toLocaleString()}\n\n${content}`], { type: 'text/markdown;charset=utf-8' });
+// ═══ 导出攻略：基于会话数据生成结构化 Markdown ═══
+function _mdEsc(s) {
+    return String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ').trim();
+}
+
+function _mdTable(headers, rows) {
+    if (!rows || rows.length === 0) return '';
+    const lines = ['| ' + headers.join(' | ') + ' |',
+                   '|' + headers.map(() => ' --- ').join('|') + '|'];
+    for (const r of rows) lines.push('| ' + r.map(_mdEsc).join(' | ') + ' |');
+    return lines.join('\n');
+}
+
+function _parseToolResult(tc) {
+    if (!tc || tc.result == null) return null;
+    let r = tc.result;
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch(e) { return null; } }
+    if (typeof r !== 'object' || r === null || r.error) return null;
+    return r;
+}
+
+function _cleanReplyMd(text) {
+    const lines = text.split('\n');
+    const out = [];
+    let inTable = false;
+    let firstContentFixed = false;
+    for (let raw of lines) {
+        let line = raw.trimEnd();
+        const isTableRow = /^\s*\|.*\|\s*$/.test(line);
+        // 表格块前后强制空行，保证任何 Markdown 渲染器都能正确识别
+        if (isTableRow && !inTable && out.length && out[out.length - 1].trim() !== '') out.push('');
+        if (!isTableRow && inTable && line.trim() !== '') out.push('');
+        inTable = isTableRow;
+        // 标题降两级嵌入「行程攻略」小节之下（# → ###，最高 ######）
+        const hm = line.match(/^(#{1,6})\s+(.*)$/);
+        if (hm) {
+            const level = Math.min(hm[1].length + 2, 6);
+            line = '#'.repeat(level) + ' ' + hm[2];
+        }
+        // 独立成行的加粗标题（如 **小九定制版**）转为三级标题
+        if (!firstContentFixed && line.trim()) {
+            const m = line.trim().match(/^\*\*(.+?)\*\*$/);
+            if (m) { out.push('', `### ${m[1]}`, ''); firstContentFixed = true; continue; }
+            firstContentFixed = true;
+        }
+        out.push(line);
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+async function _collectExportData() {
+    let session = null;
+    try {
+        if (currentSessionId) {
+            const res = await fetch(`/api/sessions/${currentSessionId}`);
+            const data = await res.json();
+            if (data && data.session) session = data.session;
+        }
+    } catch(e) {}
+    const msgs = session ? (session.messages || []) : [];
+    const toolCalls = [];
+    for (const m of msgs) if (m.tool_calls) toolCalls.push(...m.tool_calls);
+    const replies = msgs.filter(m => m.role === 'assistant' && m.content
+        && m.content.trim().length > 30 && !m.content.trim().startsWith('⚠️'));
+    const lastResult = (name) => {
+        for (let i = toolCalls.length - 1; i >= 0; i--) {
+            if (toolCalls[i].name !== name) continue;
+            const r = _parseToolResult(toolCalls[i]);
+            if (r) return r;
+        }
+        return null;
+    };
+    let title = session && session.title && session.title !== '新对话' ? session.title : '';
+    if (!title) {
+        const firstUser = msgs.find(m => m.role === 'user');
+        title = firstUser ? firstUser.content.slice(0, 15) : '出行攻略';
+    }
+    return { session, msgs, toolCalls, replies, lastResult, title };
+}
+
+function _downloadText(content, filename, mime) {
+    const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `出行攻略_${new Date().toISOString().slice(0,10)}.md`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(a.href);
 }
 
-// ═══ Real-time Location ═══
-function getLocation() {
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) { reject(new Error('浏览器不支持定位')); return; }
-        navigator.geolocation.getCurrentPosition(
-            pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-            err => reject(new Error('定位失败: ' + err.message)),
-            { timeout: 10000, enableHighAccuracy: true }
-        );
-    });
-}
+async function exportGuide(mode = 'md') {
+    const { toolCalls, replies, lastResult, title } = await _collectExportData();
+    if (!replies.length && !toolCalls.length && !getFavorites().length) {
+        alert('暂无内容可导出，先和小九聊聊你的出行计划吧');
+        return;
+    }
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const timeStr = `${now.getFullYear()}年${now.getMonth()+1}月${now.getDate()}日 ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const safeTitle = title.replace(/[\\/:*?"<>|？：＂＊｜＜＞／＼\s]+/g, '_').replace(/^_|_$/g, '').slice(0, 20) || 'guide';
 
-async function reverseGeocode(lat, lng) {
-    if (!lat || !lng) return null;
-    try {
-        const res = await fetch(`https://restapi.amap.com/v3/geocode/regeo?key=${gaodeKey}&location=${lng},${lat}&output=json`);
-        const data = await res.json();
-        if (data.status === '1' && data.regeocode) {
-            return data.regeocode.formatted_address || null;
+    // ── 微信可读纯文本 ──
+    if (mode === 'wechat') {
+        const lines = [`【${title}】`, `生成：${timeStr}`, ''];
+        const weather = lastResult('get_weather');
+        if (weather) {
+            lines.push(`天气：${weather.city} ${weather.weather} ${weather.temperature}（体感${weather.feels_like}）`);
+            lines.push('');
         }
-    } catch(e) {}
-    return null;
+        if (replies.length) {
+            const plain = replies[replies.length - 1].content
+                .replace(/\|/g, ' ')
+                .replace(/#{1,6}\s*/g, '')
+                .replace(/\*\*/g, '')
+                .replace(/`/g, '')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
+            lines.push(plain);
+            lines.push('');
+        }
+        const favs = getFavorites();
+        if (favs.length) {
+            lines.push('我的收藏：');
+            favs.slice(0, 10).forEach((f, i) => lines.push(`${i+1}. ${f.name}${f.address ? '（'+f.address+'）' : ''}`));
+            lines.push('');
+        }
+        lines.push('—— 小九出行助手');
+        const text = lines.join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            try {
+                await navigator.clipboard.writeText(text);
+                alert('已复制到剪贴板，可直接粘贴到微信');
+                return;
+            } catch(e) {}
+        }
+        _downloadText(text, `出行攻略_${safeTitle}_微信.txt`, 'text/plain;charset=utf-8');
+        return;
+    }
+
+    // ── 简版攻略 ──
+    if (mode === 'simple') {
+        const lines = [`# ${title}（简版）`, '', `> ${timeStr}`, ''];
+        const weather = lastResult('get_weather');
+        if (weather) lines.push(`**天气** ${weather.city} · ${weather.weather} · ${weather.temperature}`, '');
+        if (replies.length) {
+            // 只保留标题行与列表，压缩篇幅
+            const raw = _cleanReplyMd(replies[replies.length - 1].content).split('\n');
+            const keep = [];
+            for (const line of raw) {
+                if (/^#{1,3}\s/.test(line) || /^[-*•]\s/.test(line) || /^\d+[\.、]/.test(line) || /^\|/.test(line)) {
+                    keep.push(line);
+                }
+            }
+            lines.push('## 行程要点', '');
+            lines.push(...(keep.length ? keep.slice(0, 40) : raw.slice(0, 30)));
+            lines.push('');
+        }
+        const favs = getFavorites();
+        if (favs.length) {
+            lines.push('## 我的清单', '');
+            favs.forEach(f => lines.push(`- ${f.name}${f.city ? '（'+f.city+'）' : ''}`));
+            lines.push('');
+        }
+        _downloadText(lines.join('\n'), `出行攻略_${safeTitle}_简版.md`, 'text/markdown;charset=utf-8');
+        return;
+    }
+
+    // ── Markdown 完整版（原逻辑） ──
+    const doc = [];
+    doc.push(`# ${title}`, '', `> 📅 生成时间：${timeStr}　|　✨ 由「小九」智能出行规划 Agent 生成`, '', '---', '');
+
+    const weather = lastResult('get_weather');
+    if (weather) {
+        doc.push('## 🌤️ 目的地天气', '');
+        doc.push(_mdTable(['城市', '天气', '气温', '体感', '湿度', '风向风力'],
+            [[weather.city, weather.weather, weather.temperature, weather.feels_like, weather.humidity,
+              `${weather.wind_direction} ${weather.wind_scale}`]]));
+        doc.push('');
+    }
+    const forecast = lastResult('get_forecast');
+    if (forecast && forecast.forecast && forecast.forecast.length) {
+        const weekMap = ['日','一','二','三','四','五','六'];
+        const rows = forecast.forecast.map(d => {
+            const dt = new Date(d.date);
+            const label = isNaN(dt) ? d.date : `${dt.getMonth()+1}/${dt.getDate()} 周${weekMap[dt.getDay()]}`;
+            return [label, d.weather_day || d.weather || '', d.temp_max || '', d.temp_min || ''];
+        });
+        doc.push('## 📅 未来天气预报', '', _mdTable(['日期', '天气', '最高温', '最低温'], rows), '');
+    }
+    if (replies.length) {
+        doc.push('## 🗺️ 行程攻略', '', _cleanReplyMd(replies[replies.length - 1].content), '');
+    }
+    const poiSections = [['景点', '🏔️ 景点推荐'], ['美食', '🍜 美食推荐'], ['住宿', '🏨 住宿推荐']];
+    for (const [cat, heading] of poiSections) {
+        const groups = mergePoisByCity(toolCalls, 'search_places', cat);
+        const seen = new Set();
+        const rows = [];
+        for (const g of groups) {
+            for (const p of g.pois) {
+                if (!p.name || seen.has(p.name)) continue;
+                seen.add(p.name);
+                rows.push([p.name, p.type || '', p.address || '', p.rating ? `⭐ ${p.rating}` : '']);
+            }
+        }
+        if (rows.length) {
+            doc.push(`## ${heading}`, '', _mdTable(['名称', '类型', '地址', '评分'], rows.slice(0, 12)), '');
+        }
+    }
+    const favs = getFavorites();
+    if (favs.length) {
+        doc.push('## ⭐ 我的收藏', '');
+        doc.push(_mdTable(['名称', '城市', '类别', '地址'], favs.map(f => [f.name, f.city || '', f.category || '', f.address || ''])), '');
+    }
+    const routeRows = [];
+    for (const tc of toolCalls) {
+        if (tc.name !== 'get_travel_route') continue;
+        const r = _parseToolResult(tc);
+        if (r && r.origin && r.destination) {
+            routeRows.push([`${r.origin} → ${r.destination}`, r.distance || '', r.duration || '', r.tolls || r.cost || '']);
+        }
+    }
+    if (routeRows.length) {
+        doc.push('## 🚗 路线参考', '', _mdTable(['路线', '距离', '耗时', '费用'], routeRows), '');
+    }
+    doc.push('---', '', '*本攻略由「小九」智能出行规划 Agent 自动生成，天气、门票、营业状态等信息具有时效性，出行前请再次确认。*', '');
+    _downloadText(doc.join('\n'), `出行攻略_${safeTitle}_${now.toISOString().slice(0,10)}.md`, 'text/markdown;charset=utf-8');
 }
 
+// ═══ Real-time Location ═══
 // ═══ Map Visualization ═══
 let amap = null;
 let markers = [];
+let locationMarker = null;
+let savedLocationPos = null;
+
+function _mapThemeStyle() {
+    return document.documentElement.getAttribute('data-theme') === 'light'
+        ? 'amap://styles/normal'
+        : 'amap://styles/dark';
+}
+
+function _forceMapResize() {
+    if (!amap) return;
+    try {
+        amap.resize();
+    } catch (e) { /* ignore */ }
+}
 
 function initMap(center) {
     const container = document.getElementById('mapContainer');
+    if (!container || typeof AMap === 'undefined') return;
     container.style.display = 'block';
+    // 强制浏览器完成布局，避免 display:none→block 瞬时 0 尺寸
+    void container.offsetWidth;
+
+    // 已有实例：复用并刷新尺寸；若中心无效则跳过
     if (amap) {
-        amap.setCenter(center);
+        try {
+            if (Array.isArray(center) && center.length >= 2 && !isNaN(center[0]) && !isNaN(center[1])) {
+                amap.setCenter(center);
+                amap.setZoom(13);
+            }
+            amap.setMapStyle(_mapThemeStyle());
+        } catch (e) { console.warn('地图更新失败:', e); }
+        requestAnimationFrame(() => {
+            _forceMapResize();
+            setTimeout(_forceMapResize, 120);
+            setTimeout(_forceMapResize, 400);
+        });
         return;
     }
+
     try {
-        amap = new AMap.Map('mapContainer', {
+        amap = new AMap.Map(container, {
             zoom: 13,
             center: center,
-            mapStyle: document.documentElement.getAttribute('data-theme') === 'light' ? 'amap://styles/light' : 'amap://styles/dark',
-            viewMode: '2D'
+            viewMode: '2D',
+            mapStyle: _mapThemeStyle(),
+            animateEnable: false,
         });
-    } catch(e) {
+        amap.on('complete', () => {
+            _forceMapResize();
+            setTimeout(_forceMapResize, 100);
+        });
+        requestAnimationFrame(() => {
+            _forceMapResize();
+            setTimeout(_forceMapResize, 200);
+        });
+    } catch (e) {
         console.warn('地图初始化失败:', e);
+        amap = null;
     }
 }
 
 function addCurrentLocationMarker(pos) {
-    if (!amap) return;
+    if (!amap || !pos || isNaN(pos[0]) || isNaN(pos[1])) return;
+    savedLocationPos = pos;
     const content = `<div style="position:relative;width:24px;height:34px;">
         <svg viewBox="0 0 24 34" width="24" height="34"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 22 12 22s12-13 12-22C24 5.4 18.6 0 12 0z" fill="#ef4444"/>
         <circle cx="12" cy="12" r="5" fill="white"/></svg>
@@ -2103,7 +3346,11 @@ function addCurrentLocationMarker(pos) {
     amap.add(locationMarker);
 }
 
-let locationMarker = null;
+function readdLocationMarker() {
+    if (amap && savedLocationPos) {
+        addCurrentLocationMarker(savedLocationPos);
+    }
+}
 
 function clearPoiMarkers() {
     markers.forEach(m => amap && amap.remove(m));
@@ -2113,69 +3360,194 @@ function clearPoiMarkers() {
 function addPoiMarkers(pois, cityName) {
     if (!amap || !pois || pois.length === 0) return;
     clearPoiMarkers();
-    const bounds = [];
-    pois.forEach((poi, i) => {
+    const lnglats = [];
+    pois.forEach((poi) => {
         if (!poi.location) return;
-        const [lng, lat] = poi.location.split(',').map(Number);
+        const [lng, lat] = String(poi.location).split(',').map(Number);
         if (isNaN(lng) || isNaN(lat)) return;
         const pos = new AMap.LngLat(lng, lat);
-        bounds.push(pos);
+        lnglats.push(pos);
 
         const content = `<div style="text-align:center;cursor:pointer;">
-            <div style="background:var(--bg-glass-strong);border:1px solid var(--border-glow);
+            <div style="background:rgba(15,23,42,0.88);border:1px solid rgba(129,140,248,0.35);
                 border-radius:8px;padding:4px 8px;font-size:12px;white-space:nowrap;
-                color:var(--text-primary);backdrop-filter:blur(10px);
-                box-shadow:0 2px 8px rgba(0,0,0,0.3);">
+                color:#e2e8f0;backdrop-filter:blur(10px);
+                box-shadow:0 2px 8px rgba(0,0,0,0.35);">
                 ${poi.name}
             </div></div>`;
 
         const marker = new AMap.Marker({
             position: pos,
             content: content,
-            offset: new AMap.Pixel(0, -15)
+            offset: new AMap.Pixel(-40, -28),
+            zIndex: 100
         });
         amap.add(marker);
         markers.push(marker);
     });
-    if (bounds.length > 0) {
-        amap.setBounds(bounds, false, [50, 50, 50, 50]);
+    if (lnglats.length > 0) {
+        try {
+            // AMap 2.0 要求 Bounds 对象，直接传数组会触发 Pixel(NaN,NaN) 导致底图空白
+            let bounds = new AMap.Bounds(lnglats[0], lnglats[0]);
+            lnglats.forEach(p => bounds.extend(p));
+            amap.setBounds(bounds, false, [50, 50, 50, 50]);
+        } catch (e) {
+            console.warn('setBounds 失败，回退 setCenter:', e);
+            amap.setCenter(lnglats[0]);
+            amap.setZoom(13);
+        }
     }
-    // 保留定位标记在最上层
     if (locationMarker) {
         amap.add(locationMarker);
         locationMarker.setzIndex(200);
     }
+    requestAnimationFrame(() => {
+        _forceMapResize();
+        setTimeout(_forceMapResize, 150);
+    });
 }
 
-async function useMyLocation() {
-    const badge = document.getElementById('locationBadge');
-    badge.innerHTML = '<span class="loc-dot"></span> 定位中...';
-    try {
-        const pos = await getLocation();
-        const addr = await reverseGeocode(pos.lat, pos.lng);
-        const city = addr ? addr.split(/[市区县]/)[0] : `${pos.lat},${pos.lng}`;
-        badge.innerHTML = `<span class="loc-dot"></span> ${addr ? addr.substring(0, 15) + '...' : '已定位'}`;
-        initMap([pos.lng, pos.lat]);
-        addCurrentLocationMarker([pos.lng, pos.lat]);
-        chatInput.value = `${city}附近有什么好玩的景点？`;
-        sendMessage(chatInput.value);
-    } catch(e) {
-        badge.innerHTML = '<span class="loc-dot"></span> 定位失败';
-        setTimeout(() => { badge.innerHTML = '<span class="loc-dot"></span> 获取我的位置'; }, 2000);
-    }
-}
-
+// 超时 Promise 包装
 // ═══ Update Dashboard ═══
+// 检查工具调用结果中是否有 need_location，优先申请浏览器实时定位
+let _locPrefetching = false;
+let _lastRealtimeAddr = '';
+let _lastRealtimePos = null;
+
+function prefetchRealtimeLocation() {
+    if (!navigator.geolocation || _locPrefetching) return;
+    _locPrefetching = true;
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            _lastRealtimePos = [pos.coords.longitude, pos.coords.latitude];
+            fetch(`https://restapi.amap.com/v3/geocode/regeo?key=${gaodeKey}&location=${pos.coords.longitude},${pos.coords.latitude}&output=json`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === '1' && data.regeocode) {
+                        const addr = data.regeocode.formatted_address || '';
+                        if (addr) {
+                            _lastRealtimeAddr = addr;
+                            fetch('/api/save-location', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({ address: addr })
+                            }).catch(()=>{});
+                        }
+                    }
+                })
+                .finally(() => { _locPrefetching = false; });
+        },
+        () => { _locPrefetching = false; },
+        { timeout: 12000, enableHighAccuracy: true, maximumAge: 0 }
+    );
+}
+
+function checkAndTriggerLocation(toolCalls) {
+    const needLoc = toolCalls.find(tc => {
+        if (tc.name !== 'get_my_location' || !tc.result) return false;
+        const r = typeof tc.result === 'string' ? (() => { try { return JSON.parse(tc.result); } catch(e) { return null; } })() : tc.result;
+        return r && r.need_location;
+    });
+    if (!needLoc) return;
+    const cached = (typeof needLoc.result === 'object' && needLoc.result)
+        ? (needLoc.result.cached_address || '')
+        : '';
+
+    // 若发消息时已预取到实时位置，直接展示，不再重复弹权限
+    if (_lastRealtimeAddr) {
+        const addr = _lastRealtimeAddr;
+        if (_lastRealtimePos) {
+            initMap(_lastRealtimePos);
+            addCurrentLocationMarker(_lastRealtimePos);
+        }
+        addMessage('assistant', `📍 已获取你的**实时位置**：\n\n**${addr}**\n\n告诉我你想去哪里玩，我来帮你规划～`);
+        _lastRealtimeAddr = '';
+        return;
+    }
+
+    if (!navigator.geolocation) {
+        addMessage('assistant', cached
+            ? `浏览器不支持定位。上次记录的位置是：**${cached}**`
+            : '你的浏览器不支持定位，请直接告诉我你所在的城市～');
+        return;
+    }
+    // 优先申请实时位置
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            fetch(`https://restapi.amap.com/v3/geocode/regeo?key=${gaodeKey}&location=${pos.coords.longitude},${pos.coords.latitude}&output=json`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === '1' && data.regeocode) {
+                        const addr = data.regeocode.formatted_address || '';
+                        if (addr) {
+                            fetch('/api/save-location', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({ address: addr })
+                            }).catch(()=>{});
+                            const posArr = [pos.coords.longitude, pos.coords.latitude];
+                            initMap(posArr);
+                            addCurrentLocationMarker(posArr);
+                            addMessage('assistant', `📍 已获取你的**实时位置**：\n\n**${addr}**\n\n告诉我你想去哪里玩，我来帮你规划～`);
+                            return;
+                        }
+                    }
+                    addMessage('assistant', cached
+                        ? `实时定位解析失败。上次记录的位置是：**${cached}**`
+                        : '定位成功但地址解析失败，请告诉我你所在的城市～');
+                }).catch(() => {
+                    addMessage('assistant', cached
+                        ? `地址解析失败。上次记录的位置是：**${cached}**`
+                        : '地址解析失败，请告诉我你所在的城市～');
+                });
+        },
+        () => {
+            addMessage('assistant', cached
+                ? `定位权限未开启或获取失败😢 上次记录的位置是：**${cached}**\n\n也可以直接说「我在佛山」`
+                : '定位失败了😢 请允许浏览器定位权限，或直接告诉我你所在的城市，比如「我在佛山」');
+        },
+        { timeout: 12000, enableHighAccuracy: true, maximumAge: 0 }
+    );
+}
+
 function updateDashboard(toolCalls) {
+    try {
     emptyState.style.display = 'none';
     dashboardContent.style.display = 'block';
 
-    // 每次查询清空旧内容，重新构建
+    // ═══ POI 预处理：search_places 按类别 + get_nearby，按城市去重合并 ═══
+    const poiMerged = {
+        '景点': mergePoisByCity(toolCalls, 'search_places', '景点'),
+        '美食': mergePoisByCity(toolCalls, 'search_places', '美食'),
+        '住宿': mergePoisByCity(toolCalls, 'search_places', '住宿'),
+        '通用': mergePoisByCity(toolCalls, 'search_places', '通用'),
+        'get_nearby': mergePoisByCity(toolCalls, 'get_nearby'),
+    };
+
+    // 非 POI 工具结果（保持原始顺序，同名工具只保留最后一个）
+    const otherResults = [];
+    const seenNames = new Set();
+    for (const tc of toolCalls) {
+        if (!tc || !tc.result || tc.name === 'search_places' || tc.name === 'get_nearby') continue;
+        // result 可能是字符串（JSON），需要解析
+        if (typeof tc.result === 'string') {
+            try { tc.result = JSON.parse(tc.result); } catch(e) { continue; }
+        }
+        const r = tc.result;
+        if (typeof r !== 'object' || r === null || r.error) continue;
+        if (seenNames.has(tc.name)) {
+            const idx = otherResults.findIndex(o => o.name === tc.name);
+            if (idx >= 0) otherResults[idx] = tc;
+        } else {
+            seenNames.add(tc.name);
+            otherResults.push(tc);
+        }
+    }
+
     let html = '';
 
-    for (const tc of toolCalls) {
+    for (const tc of otherResults) {
         const r = tc.result;
-        if (r.error) continue;
 
         // Hero weather card
         if (tc.name === 'get_weather') {
@@ -2218,55 +3590,28 @@ function updateDashboard(toolCalls) {
             </div>`;
         }
 
-        // Forecast
-        if (tc.name === 'get_forecast' && r.forecast) {
-            html += `<div class="section-title fade-in stagger-2">📅 未来预报</div>`;
-            html += `<div class="forecast-row">`;
-            for (const day of r.forecast) {
-                const icon = WEATHER_ICONS[day.weather_day] || '🌤️';
-                const dateObj = new Date(day.date);
-                const weekDay = ['日','一','二','三','四','五','六'][dateObj.getDay()];
-                html += `
-                <div class="forecast-card fade-in stagger-${r.forecast.indexOf(day)+2}">
-                    <div class="forecast-date">${dateObj.getMonth()+1}/${dateObj.getDate()} 周${weekDay}</div>
-                    <div class="forecast-icon">${icon}</div>
-                    <div class="forecast-weather">${day.weather_day}</div>
-                    <div class="forecast-temp">${day.temp_max}</div>
-                    <div class="forecast-temp-range">${day.temp_min} ~ ${day.temp_max}</div>
-                </div>`;
-            }
-            html += `</div>`;
-            // 天气趋势图
-            html += `<div class="section-title fade-in stagger-3">📈 温度趋势</div>`;
-            html += `<div class="chart-container fade-in stagger-3"><canvas id="tempChart" width="500" height="200"></canvas></div>`;
-            // 延迟绘制图表
-            setTimeout(() => drawTempChart(r.forecast), 100);
-            // 预算估算
-            html += `<div class="fade-in stagger-4">${calcBudget(r.forecast.length, 1)}</div>`;
-        }
-
         // Air quality
         if (tc.name === 'get_air_quality') {
             const aqi = parseInt(r.aqi) || 0;
             const aqiColor = getAqiColor(aqi);
             const aqiWidth = Math.min(aqi / 3, 100);
             html += `
-            <div class="section-title fade-in stagger-3">🌬️ 空气质量</div>
+            <div class="section-title fade-in stagger-2">🌬️ 空气质量</div>
             <div class="cards-grid">
-                <div class="glass-card fade-in stagger-3">
+                <div class="glass-card fade-in stagger-2">
                     <div class="card-icon">🌬️</div>
                     <div class="card-label">AQI INDEX</div>
                     <div class="card-value" style="color:${aqiColor}">${r.aqi}</div>
                     <div class="card-sub">${r.category}</div>
                     <div class="aqi-bar"><div class="aqi-bar-fill" style="width:${aqiWidth}%;background:${aqiColor}"></div></div>
                 </div>
-                <div class="glass-card fade-in stagger-4">
+                <div class="glass-card fade-in stagger-3">
                     <div class="card-icon">🔬</div>
                     <div class="card-label">PM2.5</div>
                     <div class="card-value">${r.pm2_5}</div>
                     <div class="card-sub">μg/m³</div>
                 </div>
-                <div class="glass-card fade-in stagger-5">
+                <div class="glass-card fade-in stagger-4">
                     <div class="card-icon">🫁</div>
                     <div class="card-label">PM10</div>
                     <div class="card-value">${r.pm10}</div>
@@ -2278,7 +3623,7 @@ function updateDashboard(toolCalls) {
         // Life index
         if (tc.name === 'get_life_index' && r.indices) {
             const icons = {'运动':'🏃','洗车':'🚗','紫外线':'☀️','旅游':'✈️','过敏':'🤧','感冒':'🤒'};
-            html += `<div class="section-title fade-in stagger-4">🏃 生活指数</div><div class="index-grid">`;
+            html += `<div class="section-title fade-in stagger-3">🏃 生活指数</div><div class="index-grid">`;
             for (const [name, data] of Object.entries(r.indices)) {
                 const color = getIndexColor(data.level);
                 html += `
@@ -2289,6 +3634,31 @@ function updateDashboard(toolCalls) {
                 </div>`;
             }
             html += `</div>`;
+        }
+
+        // Forecast
+        if (tc.name === 'get_forecast' && r.forecast) {
+            html += `<div class="section-title fade-in stagger-4">📅 未来预报</div>`;
+            html += `<div class="forecast-row">`;
+            for (let di = 0; di < r.forecast.length; di++) {
+                const day = r.forecast[di];
+                const icon = WEATHER_ICONS[day.weather_day] || '🌤️';
+                const dateObj = new Date(day.date);
+                const weekDay = ['日','一','二','三','四','五','六'][dateObj.getDay()];
+                html += `
+                <div class="forecast-card fade-in stagger-${Math.min(di + 5, 6)}">
+                    <div class="forecast-date">${dateObj.getMonth()+1}/${dateObj.getDate()} 周${weekDay}</div>
+                    <div class="forecast-icon">${icon}</div>
+                    <div class="forecast-weather">${day.weather_day}</div>
+                    <div class="forecast-temp">${day.temp_max}</div>
+                    <div class="forecast-temp-range">${day.temp_min} ~ ${day.temp_max}</div>
+                </div>`;
+            }
+            html += `</div>`;
+            html += `<div class="section-title fade-in stagger-5">📈 温度趋势</div>`;
+            html += `<div class="chart-container fade-in stagger-5"><canvas id="tempChart" width="500" height="200"></canvas></div>`;
+            setTimeout(() => drawTempChart(r.forecast), 100);
+            html += `<div class="fade-in stagger-6">${calcBudget(r.forecast.length, 1)}</div>`;
         }
 
         // Sunrise/sunset
@@ -2312,11 +3682,12 @@ function updateDashboard(toolCalls) {
         // City comparison
         if (tc.name === 'compare_cities' && r.comparison) {
             html += `<div class="section-title fade-in stagger-2">📊 城市对比</div><div class="cards-grid">`;
-            for (const city of r.comparison) {
+            for (let ci = 0; ci < r.comparison.length; ci++) {
+                const city = r.comparison[ci];
                 if (city.error) continue;
                 const icon = WEATHER_ICONS[city.weather] || '🌤️';
                 html += `
-                <div class="glass-card fade-in stagger-${r.comparison.indexOf(city)+1}">
+                <div class="glass-card fade-in stagger-${ci + 1}">
                     <div class="card-icon">${icon}</div>
                     <div class="card-label">${city.city}</div>
                     <div class="card-value">${city.temperature}</div>
@@ -2329,9 +3700,10 @@ function updateDashboard(toolCalls) {
         // Warnings
         if (tc.name === 'get_weather_warning' && r.has_warning) {
             html += `<div class="section-title fade-in stagger-2">⚠️ 天气预警</div><div class="cards-grid">`;
-            for (const w of r.warnings) {
+            for (let wi = 0; wi < r.warnings.length; wi++) {
+                const w = r.warnings[wi];
                 html += `
-                <div class="glass-card fade-in stagger-${r.warnings.indexOf(w)+1}" style="border-color: rgba(251,113,133,0.3);">
+                <div class="glass-card fade-in stagger-${wi + 1}" style="border-color: rgba(251,113,133,0.3);">
                     <div class="card-icon">⚠️</div>
                     <div class="card-label">${w.level || '预警'}</div>
                     <div class="card-value" style="font-size:1rem;">${w.title}</div>
@@ -2345,11 +3717,12 @@ function updateDashboard(toolCalls) {
         if (tc.name === 'get_holiday_weather' && r.forecast) {
             html += `<div class="section-title fade-in stagger-2">🎉 7天趋势 · ${r.weather_trend}</div>`;
             html += `<div class="forecast-row" style="flex-wrap:wrap;">`;
-            for (const day of r.forecast) {
+            for (let hi = 0; hi < r.forecast.length; hi++) {
+                const day = r.forecast[hi];
                 const icon = WEATHER_ICONS[day.weather_day] || '🌤️';
                 const dateObj = new Date(day.date);
                 html += `
-                <div class="forecast-card fade-in stagger-${Math.min(r.forecast.indexOf(day)+1, 6)}" style="min-width:100px;">
+                <div class="forecast-card fade-in stagger-${Math.min(hi + 1, 6)}" style="min-width:100px;">
                     <div class="forecast-date">${dateObj.getMonth()+1}/${dateObj.getDate()}</div>
                     <div class="forecast-icon">${icon}</div>
                     <div class="forecast-temp-range">${day.temp_min} ~ ${day.temp_max}</div>
@@ -2358,53 +3731,26 @@ function updateDashboard(toolCalls) {
             html += `</div>`;
         }
 
-        // Scenic spots
-        if (tc.name === 'search_scenic' && r.pois) {
-            html += `<div class="section-title fade-in stagger-2">🏔️ ${r.city || ''} · 热门景点</div><div class="cards-grid">`;
-            for (const poi of r.pois.slice(0, 6)) {
-                html += `
-                <div class="glass-card fade-in stagger-${Math.min(r.pois.indexOf(poi)+1, 6)}">
-                    <div class="card-icon">📍</div>
-                    <div class="card-label">${poi.type || '景点'}</div>
-                    <div class="card-value" style="font-size:1rem;">${poi.name}</div>
-                    <div class="card-sub">${poi.address ? poi.address.substring(0, 25) : ''}</div>
-                    ${poi.rating ? `<div class="card-sub" style="color:var(--accent-amber);">⭐ ${poi.rating}</div>` : ''}
-                </div>`;
-            }
-            html += `</div>`;
-            // 地图标注景点
-            setTimeout(() => {
-                if (r.pois[0] && r.pois[0].location) {
-                    const [lng, lat] = r.pois[0].location.split(',').map(Number);
-                    initMap([lng, lat]);
-                    addPoiMarkers(r.pois.slice(0, 10), r.city);
+        // Batch warnings
+        if (tc.name === 'get_weather_warning' && r.results) {
+            const warned = r.results.filter(w => w.has_warning && w.warnings);
+            if (warned.length > 0) {
+                html += `<div class="section-title fade-in stagger-2">⚠️ 天气预警</div><div class="cards-grid">`;
+                let wi = 0;
+                for (const wr of warned) {
+                    for (const w of wr.warnings) {
+                        html += `
+                        <div class="glass-card fade-in stagger-${Math.min(wi + 1, 6)}" style="border-color: rgba(251,113,133,0.3);">
+                            <div class="card-icon">⚠️</div>
+                            <div class="card-label">${w.level || '预警'}</div>
+                            <div class="card-value" style="font-size:1rem;">${w.title}</div>
+                            <div class="card-sub">${w.text ? w.text.substring(0, 80) + '...' : ''}</div>
+                        </div>`;
+                        wi++;
+                    }
                 }
-            }, 200);
-        }
-
-        // Food
-        if (tc.name === 'search_food' && r.pois) {
-            html += `<div class="section-title fade-in stagger-2">🍜 ${r.city || ''} · 美食推荐</div><div class="cards-grid">`;
-            for (const poi of r.pois.slice(0, 6)) {
-                html += `
-                <div class="glass-card fade-in stagger-${Math.min(r.pois.indexOf(poi)+1, 6)}">
-                    <div class="card-icon">🍜</div>
-                    <div class="card-label">${poi.type || '美食'}</div>
-                    <div class="card-value" style="font-size:1rem;">${poi.name}</div>
-                    <div class="card-sub">${poi.address ? poi.address.substring(0, 25) : ''}</div>
-                    ${poi.rating ? `<div class="card-sub" style="color:var(--accent-amber);">⭐ ${poi.rating}</div>` : ''}
-                    ${poi.cost ? `<div class="card-sub">💰 人均${poi.cost}元</div>` : ''}
-                </div>`;
+                html += `</div>`;
             }
-            html += `</div>`;
-            // 地图标注美食（仅在景点未标注时）
-            setTimeout(() => {
-                if (markers.length === 0 && r.pois[0] && r.pois[0].location) {
-                    const [lng, lat] = r.pois[0].location.split(',').map(Number);
-                    initMap([lng, lat]);
-                    addPoiMarkers(r.pois.slice(0, 10), r.city);
-                }
-            }, 300);
         }
 
         // Route
@@ -2416,14 +3762,55 @@ function updateDashboard(toolCalls) {
                     <div class="card-icon">🚗</div>
                     <div class="card-label">${r.origin} → ${r.destination}</div>
                     <div class="card-value">${r.distance || '未知'}</div>
-                    <div class="card-sub">⏱️ ${r.duration || '未知'} · 💰 ${r.tolls || r.cost || '未知'}</div>
+                    <div class="card-sub">⏱️ ${r.duration || '未知'} · 💰 ${r.tolls || r.cost || '未知'}（路径规划估算）</div>
                 </div>
             </div>`;
+        }
+
+        // Budget
+        if (tc.name === 'estimate_budget' && (r['费用明细_每人'] || r['总费用'])) {
+            html += `<div class="fade-in stagger-3">${renderBudgetFromTool(r)}</div>`;
+        }
+    }
+
+    // ═══ POI 卡片（已去重合并） ═══
+    html += renderPoiSection('🏔️', '景点', poiMerged['景点'], 6);
+    html += renderPoiSection('🍜', '美食', poiMerged['美食'], 6);
+    html += renderPoiSection('🏨', '住宿', poiMerged['住宿'], 6);
+    html += renderPoiSection('📍', '地点', poiMerged['通用'], 6);
+    html += renderPoiSection('📍', '周边', poiMerged['get_nearby'], 6);
+
+    // ═══ 地图：取第一组含坐标的 POI 上图 ═══
+    const mapGroup = ['景点', '美食', '住宿', '通用', 'get_nearby']
+        .flatMap(n => poiMerged[n])
+        .find(g => g.pois.some(p => p.location));
+    if (mapGroup) {
+        const withLoc = mapGroup.pois.filter(p => p.location);
+        const [lng, lat] = withLoc[0].location.split(',').map(Number);
+        if (!isNaN(lng) && !isNaN(lat)) {
+            initMap([lng, lat]);
+            addPoiMarkers(withLoc.slice(0, 8), mapGroup.city);
         }
     }
 
     if (html) {
         dashboardContent.innerHTML = html;
+        bindFavoriteButtons(dashboardContent);
+        renderFavoritesSection();
+        requestAnimationFrame(() => {
+            _forceMapResize();
+            setTimeout(_forceMapResize, 200);
+        });
+    } else if (!dashboardContent.innerHTML.trim()) {
+        // 本次没有可渲染的卡片且之前也是空的：回退到空状态，避免一整片空白
+        dashboardContent.style.display = 'none';
+        emptyState.style.display = 'flex';
+        renderFavoritesSection();
+    }
+    } catch(e) {
+        console.error('[Dashboard] 错误:', e);
+        dashboardContent.innerHTML = '<div style="padding:20px;color:var(--text-muted);text-align:center;">仪表盘加载失败</div>';
+        dashboardContent.style.display = 'block';
     }
 }
 
@@ -2444,6 +3831,94 @@ function getIndexColor(level) {
     return '#94a3b8';
 }
 
+// ═══ POI 去重合并 ═══
+function normalizeCityKey(city) {
+    if (!city) return '';
+    return city.replace(/(?:市|区|县|镇|街道)$/g, '').trim();
+}
+
+function citiesAreSame(a, b) {
+    if (!a || !b) return false;
+    const na = normalizeCityKey(a), nb = normalizeCityKey(b);
+    if (na === nb) return true;
+    if (na.length >= 2 && nb.length >= 2) {
+        if (na.startsWith(nb) || nb.startsWith(na)) return true;
+    }
+    return false;
+}
+
+function mergePoisByCity(toolCalls, toolName, category = null) {
+    const groups = [];
+    for (const tc of toolCalls) {
+        if (tc.name !== toolName || !tc.result) continue;
+        // result 可能是字符串（JSON），需要解析
+        if (typeof tc.result === 'string') {
+            try { tc.result = JSON.parse(tc.result); } catch(e) { continue; }
+        }
+        if (typeof tc.result !== 'object' || tc.result === null || tc.result.error) continue;
+        const r = tc.result;
+        // search_places 需按类别分组
+        if (category && r.category !== category) continue;
+        const pois = r.pois || [];
+        const existing = groups.find(g => citiesAreSame(g.city, r.city));
+        if (existing) {
+            const names = new Set(existing.pois.map(p => p.name));
+            for (const p of pois) {
+                if (!names.has(p.name)) { existing.pois.push(p); names.add(p.name); }
+            }
+        } else {
+            groups.push({ city: r.city || '', keyword: r.keyword || '', pois: [...pois] });
+        }
+    }
+    return groups;
+}
+
+function renderPoiSection(emoji, label, mergedGroups, limit) {
+    let html = '';
+    for (const g of mergedGroups) {
+        const displayCity = g.city || '';
+        const keywordLabel = g.keyword ? ` · ${g.keyword}` : '';
+        html += `<div class="section-title fade-in stagger-2">${emoji} ${displayCity}${keywordLabel}</div><div class="cards-grid">`;
+        const sliced = g.pois.slice(0, limit);
+        for (let i = 0; i < sliced.length; i++) {
+            const poi = sliced[i];
+            const item = {
+                name: poi.name, city: displayCity, category: label,
+                address: poi.address || '', rating: poi.rating || '', location: poi.location || ''
+            };
+            const active = isFavorited(item) ? ' active' : '';
+            const payload = encodeURIComponent(JSON.stringify(item));
+            html += `
+            <div class="glass-card fade-in stagger-${Math.min(i + 1, 6)}">
+                <button type="button" class="fav-btn${active}" data-fav="${payload}" title="收藏/取消">★</button>
+                <div class="card-icon">${emoji}</div>
+                <div class="card-label">${poi.type || label}</div>
+                <div class="card-value" style="font-size:1rem;">${poi.name}</div>
+                <div class="card-sub">${String(poi.address || '').substring(0, 30)}</div>
+                ${poi.rating ? `<div class="card-sub" style="color:var(--accent-amber);">⭐ ${poi.rating}</div>` : ''}
+                ${poi.cost ? `<div class="card-sub">💰 人均${poi.cost}元</div>` : ''}
+                ${poi.tel ? `<div class="card-sub">📞 ${poi.tel}</div>` : ''}
+                ${poi.distance ? `<div class="card-sub">📏 ${poi.distance}</div>` : ''}
+            </div>`;
+        }
+        html += `</div>`;
+    }
+    return html;
+}
+
+function bindFavoriteButtons(root) {
+    (root || document).querySelectorAll('.fav-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            try {
+                const item = JSON.parse(decodeURIComponent(btn.dataset.fav));
+                const on = toggleFavorite(item);
+                btn.classList.toggle('active', on);
+            } catch (err) { console.warn('收藏失败', err); }
+        });
+    });
+}
+
 // ═══ Event Listeners ═══
 btnSend.addEventListener('click', () => sendMessage());
 
@@ -2454,8 +3929,12 @@ chatInput.addEventListener('keydown', (e) => {
     }
 });
 
+chatInput.addEventListener('input', () => {
+    btnSend.classList.toggle('ready', chatInput.value.trim().length > 0 && !btnSend.disabled);
+});
+
 btnClear.addEventListener('click', async () => {
-    // 删除当前会话文件，新建一个
+    resetDashboard();
     if (currentSessionId) {
         await fetch(`/api/sessions/${currentSessionId}`, { method: 'DELETE' }).catch(()=>{});
     }
@@ -2465,21 +3944,9 @@ btnClear.addEventListener('click', async () => {
     chatMessages.innerHTML = '';
     chatMessages.appendChild(thinkingIndicator);
     addWelcomeMessage();
-    emptyState.style.display = 'flex';
-    dashboardContent.style.display = 'none';
-    dashboardContent.innerHTML = '';
-    // 更新侧边栏
-    const old = sessionList.querySelector(`[data-id]`);
-    if (old) old.remove();
-    const item = document.createElement('div');
-    item.className = 'session-item active';
-    item.dataset.id = currentSessionId;
-    item.innerHTML = `
-        <span class="session-title">新对话</span>
-        <span class="session-count">0</span>
-        <button class="session-delete" title="删除">✕</button>`;
-    item.querySelector('.session-title').onclick = () => switchSession(currentSessionId);
-    item.querySelector('.session-delete').onclick = (e) => { e.stopPropagation(); deleteSession(currentSessionId); };
+    loadSessionList();
+    const item = _buildSessionItem({ id: data.session_id, title: '新对话', msg_count: 0 });
+    item.classList.add('active');
     sessionList.prepend(item);
 });
 
@@ -2492,6 +3959,13 @@ document.querySelectorAll('.quick-chip').forEach(chip => {
 });
 
 // New chat button
+// Stop generation
+document.getElementById('btnStop').addEventListener('click', () => {
+    if (currentAbortController) {
+        currentAbortController.abort();
+    }
+});
+
 btnNewChat.addEventListener('click', () => createNewSession());
 
 // Theme toggle
@@ -2505,7 +3979,121 @@ themeToggle.addEventListener('click', () => {
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('theme', next);
     themeToggle.textContent = next === 'dark' ? '🌙' : '☀️';
+    if (amap) {
+        try { amap.setMapStyle(_mapThemeStyle()); } catch (e) {}
+        _forceMapResize();
+    }
 });
+
+// 会话搜索
+const sessionSearch = document.getElementById('sessionSearch');
+if (sessionSearch) {
+    sessionSearch.addEventListener('input', () => {
+        _sessionSearchQuery = sessionSearch.value || '';
+        loadSessionListDOM(_allSessionsCache);
+    });
+}
+
+// 导出菜单
+const exportMenu = document.getElementById('exportMenu');
+const btnExportToggle = document.getElementById('btnExportToggle');
+if (btnExportToggle && exportMenu) {
+    btnExportToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportMenu.classList.toggle('open');
+    });
+    exportMenu.querySelectorAll('[data-export]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            exportMenu.classList.remove('open');
+            exportGuide(btn.dataset.export);
+        });
+    });
+    document.addEventListener('click', () => exportMenu.classList.remove('open'));
+}
+
+// 天机记忆弹层
+const memoryModal = document.getElementById('memoryModal');
+async function openMemoryModal() {
+    if (!memoryModal) return;
+    try {
+        const [profRes, factsRes] = await Promise.all([
+            fetch('/api/memory/profile'),
+            fetch('/api/memory/facts')
+        ]);
+        const profile = await profRes.json();
+        const factsData = await factsRes.json();
+        document.getElementById('memName').value = profile.name || '';
+        document.getElementById('memHome').value = profile.home_city || '';
+        document.getElementById('memClothing').value = profile.clothing_preference || 'normal';
+        document.getElementById('memNotes').value = profile.personality_notes || '';
+        const list = document.getElementById('memFactsList');
+        const facts = factsData.facts || [];
+        if (!facts.length) {
+            list.innerHTML = '<div style="color:var(--text-muted);font-size:0.75rem;">暂无记忆事实</div>';
+        } else {
+            const catNames = {personal:'个人信息', preference:'偏好', plan:'计划', travel:'旅行', health:'健康', work:'工作', general:'其他'};
+            list.innerHTML = facts.slice().reverse().slice(0, 40).map(f => `
+                <div class="mem-fact" data-id="${f.id}">
+                    <div class="fact-body">
+                        <div class="fact-cat">${catNames[f.category] || f.category || '其他'} · ${(f.created||'').slice(0,10)}</div>
+                        <div>${f.content}</div>
+                    </div>
+                    <button type="button" class="fav-remove" title="删除" data-del="${f.id}">✕</button>
+                </div>`).join('');
+            list.querySelectorAll('[data-del]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    if (!confirm('删除这条记忆？')) return;
+                    const res = await fetch(`/api/memory/facts/${btn.dataset.del}`, { method: 'DELETE' });
+                    if (res.ok) btn.closest('.mem-fact').remove();
+                    else alert('删除失败');
+                });
+            });
+        }
+        memoryModal.classList.add('open');
+    } catch (e) {
+        alert('加载记忆失败');
+    }
+}
+document.getElementById('btnMemory')?.addEventListener('click', openMemoryModal);
+document.getElementById('memCancel')?.addEventListener('click', () => memoryModal.classList.remove('open'));
+memoryModal?.addEventListener('click', (e) => {
+    if (e.target === memoryModal) memoryModal.classList.remove('open');
+});
+document.getElementById('memSave')?.addEventListener('click', async () => {
+    const body = {
+        name: document.getElementById('memName').value.trim(),
+        home_city: document.getElementById('memHome').value.trim(),
+        clothing_preference: document.getElementById('memClothing').value,
+        personality_notes: document.getElementById('memNotes').value.trim()
+    };
+    const res = await fetch('/api/memory/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        alert(data.error || '保存失败');
+        return;
+    }
+    alert('画像已保存');
+    memoryModal.classList.remove('open');
+});
+
+// ═══ 开发热刷新：模板文件被修改时自动刷新页面（仅开发模式注入） ═══
+{% if hot_reload %}
+(function hotReload() {
+    let lastV = null;
+    setInterval(async () => {
+        try {
+            const r = await fetch('/api/dev/page-version');
+            const d = await r.json();
+            if (lastV === null) { lastV = d.v; return; }
+            if (d.v !== lastV) location.reload();
+        } catch (e) { /* 服务暂不可用时静默跳过 */ }
+    }, 2000);
+})();
+{% endif %}
 
 // Voice input
 const btnMic = document.getElementById('btnMic');
@@ -2564,6 +4152,31 @@ document.getElementById('sidebarToggle').addEventListener('click', () => {
 // Auto focus
 chatInput.focus();
 
+// 页面加载时自动静默定位（不打扰用户）
+if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            // 用高德逆地理编码获取详细地址
+            fetch(`https://restapi.amap.com/v3/geocode/regeo?key=${gaodeKey}&location=${pos.coords.longitude},${pos.coords.latitude}&output=json`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === '1' && data.regeocode) {
+                        const addr = data.regeocode.formatted_address || '';
+                        if (addr) {
+                            fetch('/api/save-location', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({ address: addr })
+                            }).catch(()=>{});
+                        }
+                    }
+                }).catch(()=>{});
+        },
+        () => {},  // 定位失败静默忽略
+        { timeout: 10000, enableHighAccuracy: false }
+    );
+}
+
 // ═══ 初始化 ═══
 (function init() {
     addWelcomeMessage();
@@ -2579,19 +4192,13 @@ chatInput.focus();
         } else {
             return fetch('/api/sessions/new', { method: 'POST' }).then(r => r.json()).then(data => {
                 currentSessionId = data.session_id;
-                const item = document.createElement('div');
-                item.className = 'session-item active';
-                item.dataset.id = currentSessionId;
-                item.innerHTML = `
-                    <span class="session-title">新对话</span>
-                    <span class="session-count">0</span>
-                    <button class="session-delete" title="删除">✕</button>`;
-                item.querySelector('.session-title').onclick = () => switchSession(currentSessionId);
-                item.querySelector('.session-delete').onclick = (e) => { e.stopPropagation(); deleteSession(currentSessionId); };
+                const item = _buildSessionItem({ id: data.session_id, title: '新对话', msg_count: 0 });
+                item.classList.add('active');
                 sessionList.prepend(item);
             });
         }
     }).catch(e => console.warn('初始化失败:', e));
+    renderFavoritesSection();
 })();
 </script>
 </body>

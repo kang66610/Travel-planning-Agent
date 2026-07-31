@@ -1,5 +1,6 @@
 # 敏感信息
 .env
+.user_location.json
 
 # Python
 __pycache__/
@@ -21,6 +22,11 @@ venv/
 # 数据文件（可选，如果你想保留对话历史就注释掉）
 sessions/
 agent_memory.json
+agent_memory.backup.json
 agent_memory.md
 chat_history.json
 embedding_cache.npz
+eval_results/
+
+# 运行日志
+*.log
