@@ -188,12 +188,37 @@ def rebuild_profile_from_facts(memory: dict):
 
 
 def main():
-    if not os.path.exists(MEMORY_JSON):
-        print("未找到 agent_memory.json")
-        return
+    import db as user_db
 
-    with open(MEMORY_JSON, "r", encoding="utf-8") as f:
-        memory = json.load(f)
+    user_id = None
+    for a in sys.argv[1:]:
+        if a.startswith("--user="):
+            user_id = a.split("=", 1)[1].strip()
+
+    user_db.init_db()
+    memory = None
+    source = "json"
+
+    if os.path.exists(MEMORY_JSON):
+        with open(MEMORY_JSON, "r", encoding="utf-8") as f:
+            memory = json.load(f)
+    else:
+        source = "sqlite"
+        if not user_id:
+            # 取最近有事实的用户，或任意用户
+            with user_db.get_conn() as conn:
+                row = conn.execute(
+                    """SELECT user_id FROM facts GROUP BY user_id
+                       ORDER BY COUNT(*) DESC LIMIT 1"""
+                ).fetchone()
+                if not row:
+                    row = conn.execute("SELECT id AS user_id FROM users LIMIT 1").fetchone()
+                user_id = row["user_id"] if row else None
+        if not user_id:
+            print("未找到 agent_memory.json，且 SQLite 中无用户")
+            return
+        memory = user_db.load_memory(user_id)
+        print(f"[SQLite] 清洗用户 {user_id[:12]}…")
 
     print("=" * 50)
     print(f"清洗前: {len(memory.get('facts', []))} 条事实, "
@@ -222,18 +247,23 @@ def main():
         print("\n[dry-run] 不写盘，未做任何修改")
         return
 
-    # 备份原文件再写盘
-    shutil.copy2(MEMORY_JSON, BACKUP_JSON)
-    print(f"\n[备份] 原记忆库已备份到 {BACKUP_JSON}")
-
     memory["version"] = 2
-    with open(MEMORY_JSON, "w", encoding="utf-8") as f:
-        json.dump(memory, f, ensure_ascii=False, indent=2)
-    print(f"[完成] 已写入清洗后的记忆库 ({datetime.now().strftime('%H:%M:%S')})")
+    if source == "json":
+        shutil.copy2(MEMORY_JSON, BACKUP_JSON)
+        print(f"\n[备份] 原记忆库已备份到 {BACKUP_JSON}")
+        with open(MEMORY_JSON, "w", encoding="utf-8") as f:
+            json.dump(memory, f, ensure_ascii=False, indent=2)
+        print(f"[完成] 已写入清洗后的记忆库 ({datetime.now().strftime('%H:%M:%S')})")
+        uid_for_rag = "default"
+    else:
+        with user_db.get_user_lock(user_id):
+            user_db.save_memory(user_id, memory)
+        print(f"[完成] 已写回 SQLite 用户 {user_id[:12]}… ({datetime.now().strftime('%H:%M:%S')})")
+        uid_for_rag = user_id
 
     # 重建向量索引
     if memory_rag.RAG_READY:
-        memory_rag.rebuild_index(memory.get("facts", []))
+        memory_rag.rebuild_index(memory.get("facts", []), user_id=uid_for_rag)
         print("[完成] FAISS 索引已重建")
 
 

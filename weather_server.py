@@ -8,10 +8,14 @@ import os
 import re
 import queue
 import threading
+import contextvars
 import time as _time
 import requests
-from flask import Flask, render_template, request, jsonify, Response
+from flask import Flask, render_template, request, jsonify, Response, g, make_response, send_from_directory
 from datetime import datetime
+
+import db as user_db
+from werkzeug.utils import secure_filename
 
 # ================= LangChain 组件 =================
 from langchain_openai import ChatOpenAI
@@ -39,11 +43,47 @@ QWEATHER_HOST = os.environ.get("QWEATHER_HOST", "n63tehkbee.re.qweatherapi.com")
 AQICN_TOKEN = os.environ.get("AQICN_TOKEN", "")
 GAODE_API_KEY = os.environ.get("GAODE_API_KEY", "")
 MODEL_NAME = "mimo-v2.5"
-MEMORY_DIR = os.path.dirname(os.path.abspath(__file__))
-MEMORY_JSON = os.path.join(MEMORY_DIR, "agent_memory.json")
-MEMORY_MD = os.path.join(MEMORY_DIR, "agent_memory.md")
-SESSIONS_DIR = os.path.join(MEMORY_DIR, "sessions")
-os.makedirs(SESSIONS_DIR, exist_ok=True)
+COOKIE_UID = "uid"
+COOKIE_MAX_AGE = 365 * 24 * 3600
+AVATAR_DIR = os.path.join(user_db.DATA_DIR, "avatars")
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+os.makedirs(AVATAR_DIR, exist_ok=True)
+
+# 请求级上下文：工具 / 记忆函数通过 ContextVar 取当前用户，禁止全局单例
+_ctx_user_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("user_id", default=None)
+_ctx_memory: contextvars.ContextVar[dict | None] = contextvars.ContextVar("memory", default=None)
+_migrate_once_lock = threading.Lock()
+
+
+def current_user_id() -> str | None:
+    uid = _ctx_user_id.get()
+    if uid:
+        return uid
+    try:
+        return getattr(g, "user_id", None)
+    except RuntimeError:
+        return None
+
+
+def current_memory() -> dict:
+    mem = _ctx_memory.get()
+    if mem is not None:
+        return mem
+    uid = current_user_id()
+    if not uid:
+        return _default_memory()
+    mem = user_db.load_memory(uid)
+    _ctx_memory.set(mem)
+    return mem
+
+
+def bind_user_context(user_id: str, memory: dict | None = None):
+    _ctx_user_id.set(user_id)
+    if memory is not None:
+        _ctx_memory.set(memory)
+    else:
+        _ctx_memory.set(user_db.load_memory(user_id))
 
 # ================= 动态迭代配置 =================
 MIN_ITERATIONS = 2
@@ -73,7 +113,7 @@ _FASTPATH_STOP = {"今天", "明天", "后天", "现在", "这里", "当地", "�
 
 def _extract_fastpath_city(query: str) -> str:
     """提取简单查询中的城市：优先命中画像中已验证城市，其次模式匹配 + Geo API 验证"""
-    favs = session_memory.get("user_profile", {}).get("favorite_cities", [])
+    favs = current_memory().get("user_profile", {}).get("favorite_cities", [])
     for c in sorted(favs, key=len, reverse=True):
         if c and len(c) >= 2 and c in query:
             return c
@@ -222,45 +262,36 @@ def _default_memory() -> dict:
             "personality_notes": ""
         },
         "facts": [],
-        "conversations": [],
         "query_history": []
     }
 
-def load_memory() -> dict:
-    if os.path.exists(MEMORY_JSON):
-        try:
-            with open(MEMORY_JSON, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if data.get("version") != 2:
-                return _migrate_old_memory(data)
-            return data
-        except (json.JSONDecodeError, KeyError):
-            return _default_memory()
-    return _default_memory()
-
-def _migrate_old_memory(old: dict) -> dict:
-    new = _default_memory()
-    new["user_profile"]["favorite_cities"] = old.get("favorite_cities", [])
-    new["user_profile"]["clothing_preference"] = old.get("clothing_preference", "normal")
-    new["query_history"] = old.get("query_history", [])[-50:]
-    save_memory(new, rebuild_index=True)
-    return new
-
 _MD_EXPORT_INTERVAL = 60  # Markdown 导出节流秒数
 _last_md_export = 0.0
+_md_export_lock = threading.Lock()
+
+def load_memory(user_id: str | None = None) -> dict:
+    uid = user_id or current_user_id()
+    if not uid:
+        return _default_memory()
+    return user_db.load_memory(uid)
 
 def save_memory(memory: dict, rebuild_index: bool = False, force_export: bool = False):
     global _last_md_export
+    uid = memory.get("user_id") or current_user_id()
+    if not uid:
+        print("[Memory] save_memory 缺少 user_id，跳过")
+        return
     memory["version"] = 2
-    with open(MEMORY_JSON, "w", encoding="utf-8") as f:
-        json.dump(memory, f, ensure_ascii=False, indent=2)
-    # MD 导出是纯展示用途，节流避免一轮对话多次全量重写
-    now = _time.time()
-    if force_export or (now - _last_md_export) > _MD_EXPORT_INTERVAL:
-        _export_memory_md(memory)
-        _last_md_export = now
+    memory["user_id"] = uid
+    with user_db.get_user_lock(uid):
+        user_db.save_memory(uid, memory)
+    with _md_export_lock:
+        now = _time.time()
+        if force_export or (now - _last_md_export) > _MD_EXPORT_INTERVAL:
+            _export_memory_md(memory, user_id=uid)
+            _last_md_export = now
     if rebuild_index and memory_rag.RAG_READY:
-        memory_rag.rebuild_index(memory.get("facts", []))
+        memory_rag.rebuild_index(memory.get("facts", []), user_id=uid)
 
 def _next_fact_id(memory: dict) -> int:
     if not memory["facts"]:
@@ -284,9 +315,10 @@ def add_fact(memory: dict, content: str, category: str = "general",
             return fact
 
     # 语义去重：向量库中已有高度相似事实则视为重复，只更新访问记录
+    uid = memory.get("user_id") or current_user_id() or "default"
     if memory_rag.RAG_READY:
         try:
-            dup = memory_rag.find_similar_fact(content, threshold=0.85)
+            dup = memory_rag.find_similar_fact(content, threshold=0.85, user_id=uid)
             if dup:
                 for fact in memory["facts"]:
                     if fact["id"] == dup["fact_id"]:
@@ -315,7 +347,7 @@ def add_fact(memory: dict, content: str, category: str = "general",
     memory["facts"].append(fact)
     _promote_fact_to_profile(memory, content, category)
     if memory_rag.RAG_READY:
-        memory_rag.add_to_index(fact)
+        memory_rag.add_to_index(fact, user_id=uid)
     save_memory(memory)
     return fact
 
@@ -396,8 +428,9 @@ def search_memory(memory: dict, query: str) -> list:
     if not facts:
         return []
 
+    uid = memory.get("user_id") or current_user_id() or "default"
     if memory_rag.RAG_READY:
-        results = memory_rag.hybrid_search(query, facts, top_k=10)
+        results = memory_rag.hybrid_search(query, facts, top_k=10, user_id=uid)
     else:
         results = []
         query_lower = query.lower()
@@ -458,19 +491,11 @@ def get_relevant_memories(memory: dict, user_query: str) -> str:
             fact_lines.append(f"{cat_emoji} {f['content']}")
         parts.append("## 相关记忆\n" + "\n".join(fact_lines))
 
-    recent_convs = memory.get("conversations", [])[-3:]
-    if recent_convs:
-        conv_lines = []
-        for c in recent_convs:
-            time_str = c.get("time", "")[:16]
-            conv_lines.append(f"- [{time_str}] {c.get('summary', '')}")
-        parts.append("## 最近对话\n" + "\n".join(conv_lines))
-
     return "\n\n".join(parts) if parts else "暂无相关记忆"
 
-def post_process_conversation(memory: dict, user_query: str, assistant_reply: str, tool_calls: list):
-    """每轮对话后的记忆后处理：单次 LLM 调用同时产出 对话摘要 + 事实提取 + 城市识别"""
-    payload = {"summary": "", "facts": [], "cities": []}
+def post_process_conversation(memory: dict, user_query: str, assistant_reply: str):
+    """每轮对话后的记忆后处理：单次 LLM 调用同时产出事实提取 + 城市识别"""
+    payload = {"facts": [], "cities": []}
     try:
         prompt = f"""分析以下对话，严格输出一个 JSON 对象（不要 markdown 代码块，不要输出其他文字）：
 
@@ -478,7 +503,7 @@ def post_process_conversation(memory: dict, user_query: str, assistant_reply: st
 助手回复: {assistant_reply[:500]}
 
 JSON 格式：
-{{"summary": "一句话概括对话核心（20字以内）", "facts": [{{"content":"...", "category":"personal|preference|plan|travel|health|work"}}], "cities": ["..."]}}
+{{"facts": [{{"content":"...", "category":"personal|preference|plan|travel|health|work"}}], "cities": ["..."]}}
 
 facts 提取规则（非常重要）：
 1. 只提取用户明确陈述的、可长期复用的个人信息（如：姓名、家乡/常住地、学校/工作、怕冷怕热、饮食偏好、明确的出行计划）
@@ -496,7 +521,6 @@ cities：对话中提到的真实标准城市名（如"佛山""上海"），区/
         if match:
             data = json.loads(match.group(0))
             if isinstance(data, dict):
-                payload["summary"] = str(data.get("summary", "")).strip()
                 raw_facts = data.get("facts") or []
                 facts = []
                 for item in raw_facts:
@@ -512,19 +536,7 @@ cities：对话中提到的真实标准城市名（如"佛山""上海"），区/
     except Exception as e:
         print(f"[PostProcess] LLM 后处理失败: {e}")
 
-    # 1. 记录对话摘要
-    tools_used = [tc.get("name", "") for tc in (tool_calls or [])]
-    conv = {
-        "time": datetime.now().isoformat(),
-        "user_query": user_query[:200],
-        "summary": payload["summary"] or user_query[:30],
-        "tools_used": tools_used,
-        "cities_mentioned": [r.get("city", "") for tc in (tool_calls or []) if isinstance((r := tc.get("result")), dict) and r.get("city")]
-    }
-    memory.setdefault("conversations", []).append(conv)
-    memory["conversations"] = memory["conversations"][-200:]
-
-    # 2. 写入提取到的事实（噪声过滤 + 语义去重在 add_fact 内完成）
+    # 1. 写入提取到的事实（噪声过滤 + 语义去重在 add_fact 内完成）
     importance_keywords = {"出差", "旅行", "旅游", "住", "家", "老家", "家乡", "怕冷", "怕热", "过敏", "病"}
     for item in payload["facts"][:3]:
         line = item["content"]
@@ -542,7 +554,7 @@ cities：对话中提到的真实标准城市名（如"佛山""上海"），区/
         importance = "high" if any(kw in line for kw in importance_keywords) else "medium"
         add_fact(memory, line, category=category, importance=importance, source="auto_extract")
 
-    # 3. 更新用户画像（城市经地理 API 验证后才收录）
+    # 2. 更新用户画像（城市经地理 API 验证后才收录）
     _update_profile(memory, user_query, assistant_reply, cities=payload["cities"])
     save_memory(memory, force_export=True)
 
@@ -605,7 +617,7 @@ def _update_profile(memory: dict, user_query: str, assistant_reply: str, cities:
     profile["favorite_cities"] = favs[:15]
     memory["user_profile"] = profile
 
-def _export_memory_md(memory: dict):
+def _export_memory_md(memory: dict, user_id: str | None = None):
     lines = ["# 🧠 天机 · 记忆库\n"]
     lines.append(f"> 最后更新: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
 
@@ -648,22 +660,20 @@ def _export_memory_md(memory: dict):
                 lines.append(f"- {imp} {f['content']} `[{time_str}]`")
             lines.append("")
 
-    convs = memory.get("conversations", [])
-    if convs:
-        lines.append("## 💬 最近对话摘要\n")
-        for c in convs[-10:]:
-            time_str = c.get("time", "")[:16]
-            lines.append(f"- **[{time_str}]** {c.get('summary', '无摘要')}")
-        lines.append("")
-
     lines.append("## 📊 统计\n")
     lines.append(f"- 事实总数: {len(facts)}")
-    lines.append(f"- 对话总数: {len(convs)}")
     lines.append(f"- 查询总数: {len(memory.get('query_history', []))}")
     lines.append(f"- 常查城市: {len(profile.get('favorite_cities', []))} 个")
 
-    with open(MEMORY_MD, "w", encoding="utf-8") as f:
+    uid = user_id or memory.get("user_id") or current_user_id()
+    if not uid:
+        return None
+    out_dir = os.path.join(user_db.DATA_DIR, "exports")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, f"memory_{uid[:12]}.md")
+    with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+    return out
 
 def update_query_history(memory: dict, user_query: str, cities: list):
     memory.setdefault("query_history", []).append({
@@ -1295,23 +1305,18 @@ def get_my_location() -> str:
     """获取用户当前位置。优先申请浏览器实时定位；仅在定位失败时才用缓存/画像兜底。"""
     cached = ""
     source = ""
-    loc_file = os.path.join(MEMORY_DIR, ".user_location.json")
-    if os.path.exists(loc_file):
-        try:
-            with open(loc_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                cached = data.get("address", "") or ""
-                if cached:
-                    source = "saved"
-        except Exception:
-            pass
+    uid = current_user_id()
+    if uid:
+        cached = user_db.get_location(uid) or ""
+        if cached:
+            source = "saved"
     if not cached:
-        global session_memory
-        home = session_memory.get("user_profile", {}).get("home_city", "")
+        mem = current_memory()
+        home = mem.get("user_profile", {}).get("home_city", "")
         if home:
             cached, source = home, "profile"
         else:
-            favs = session_memory.get("user_profile", {}).get("favorite_cities", [])
+            favs = mem.get("user_profile", {}).get("favorite_cities", [])
             if favs:
                 cached, source = favs[0], "favorite"
     # 始终申请实时定位；cached_address 仅供前端定位失败时兜底展示
@@ -1338,23 +1343,22 @@ def get_current_time() -> str:
 @tool
 def save_my_location(address: str) -> str:
     """保存用户定位信息。参数: address - 地址"""
-    loc_file = os.path.join(MEMORY_DIR, ".user_location.json")
-    with open(loc_file, "w", encoding="utf-8") as f:
-        json.dump({"address": address, "time": datetime.now().isoformat()}, f, ensure_ascii=False)
+    uid = current_user_id()
+    if uid:
+        user_db.save_location(uid, address)
     return json.dumps({"status": "saved", "address": address}, ensure_ascii=False)
 
 @tool
 def save_memory_fact(content: str, category: str = "general", importance: str = "medium") -> str:
     """手动保存一条重要事实到记忆库。参数: content - 事实内容, category - 分类, importance - 重要性"""
-    global session_memory
-    fact = add_fact(session_memory, content, category=category, importance=importance, source="manual")
-    return json.dumps({"status": "saved", "fact_id": fact["id"], "content": fact["content"]}, ensure_ascii=False)
+    mem = current_memory()
+    fact = add_fact(mem, content, category=category, importance=importance, source="manual")
+    return json.dumps({"status": "saved", "fact_id": fact.get("id"), "content": fact.get("content", "")}, ensure_ascii=False)
 
 @tool
 def search_memory_facts(query: str) -> str:
     """搜索记忆库中的相关信息。参数: query - 搜索关键词"""
-    global session_memory
-    results = search_memory(session_memory, query)
+    results = search_memory(current_memory(), query)
     if not results:
         return json.dumps({"results": [], "message": "未找到相关记忆"}, ensure_ascii=False)
     items = []
@@ -1385,78 +1389,7 @@ TOOL_EMOJIS = {
     "suggest_clothing": "👔", "get_nearby": "📍", "estimate_budget": "💰",
 }
 
-# ================= 会话管理系统 =================
-def _gen_session_id() -> str:
-    return datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + os.urandom(3).hex()
-
-def _session_file(session_id: str) -> str:
-    return os.path.join(SESSIONS_DIR, f"{session_id}.json")
-
-def create_session() -> dict:
-    sid = _gen_session_id()
-    session = {
-        "id": sid,
-        "title": "新对话",
-        "created": datetime.now().isoformat(),
-        "updated": datetime.now().isoformat(),
-        "messages": []
-    }
-    with open(_session_file(sid), "w", encoding="utf-8") as f:
-        json.dump(session, f, ensure_ascii=False, indent=2)
-    return session
-
-def load_session(session_id: str) -> dict:
-    path = _session_file(session_id)
-    if not os.path.exists(path):
-        return None
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def save_session(session: dict):
-    session["updated"] = datetime.now().isoformat()
-    with open(_session_file(session["id"]), "w", encoding="utf-8") as f:
-        json.dump(session, f, ensure_ascii=False, indent=2)
-
-def list_sessions() -> list:
-    sessions = []
-    for fname in os.listdir(SESSIONS_DIR):
-        if not fname.endswith(".json"):
-            continue
-        try:
-            path = os.path.join(SESSIONS_DIR, fname)
-            with open(path, "r", encoding="utf-8") as f:
-                s = json.load(f)
-            msg_count = len(s.get("messages", []))
-            if msg_count == 0:
-                os.remove(path)
-                continue
-            sessions.append({
-                "id": s["id"],
-                "title": s.get("title", "新对话"),
-                "created": s.get("created", ""),
-                "updated": s.get("updated", ""),
-                "msg_count": msg_count
-            })
-        except Exception:
-            continue
-    sessions.sort(key=lambda x: x.get("updated", ""), reverse=True)
-    return sessions
-
-def delete_session(session_id: str) -> bool:
-    path = _session_file(session_id)
-    if os.path.exists(path):
-        os.remove(path)
-        return True
-    return False
-
-def rename_session(session_id: str, title: str) -> bool:
-    session = load_session(session_id)
-    if not session:
-        return False
-    session["title"] = title
-    save_session(session)
-    return True
-
+# ================= 会话管理系统（SQLite，按用户隔离） =================
 def auto_title_session(session: dict, first_query: str):
     import re as _re
     title = first_query.strip()
@@ -1558,13 +1491,6 @@ SYSTEM_PROMPT = """你是一个专业的**个人出行规划助手**，具备实
 - 实用优先：给出具体的时间、地点、价格，不要空泛建议；**价格必须标注是否为估算**
 - 如果记忆中有用户相关信息，主动提及（如"你之前说怕冷..."）"""
 
-def build_system_prompt(memory: dict) -> str:
-    parts = [SYSTEM_PROMPT]
-    memory_context = get_relevant_memories(memory, "__profile_only__")
-    if memory_context and memory_context != "暂无相关记忆":
-        parts.append(f"\n{memory_context}")
-    return "\n".join(parts)
-
 # ================= LangChain Agent 构建 =================
 # 新版 LangChain: create_agent 返回 LangGraph CompiledStateGraph
 # 注意：不传 system_prompt，由运行时 SystemMessage 动态注入（含记忆上下文）
@@ -1658,12 +1584,15 @@ def session_to_langchain_history(session_messages: list) -> list:
 
 def run_fastpath_in_thread(user_query: str, tool_name: str, tool_args: dict,
                            handler: SSECallbackHandler, trace: TraceCollector,
-                           on_finalize=None):
+                           on_finalize=None, user_id: str | None = None):
     """Fast-Path：工具直连 + 单次 LLM 流式生成，跳过 Agent 决策轮
 
     与正常流程共用同一个 SSE handler/generate()，前端无感知。
     """
     import asyncio
+
+    if user_id:
+        bind_user_context(user_id)
 
     try:
         trace.add("fastpath", {"tool": tool_name, "args": tool_args})
@@ -1681,7 +1610,7 @@ def run_fastpath_in_thread(user_query: str, tool_name: str, tool_args: dict,
             raise RuntimeError(result_data["error"])
 
         # 记忆上下文只带用户画像（怕冷/怕热等），足够回答简单问题
-        profile_ctx = get_relevant_memories(session_memory, "__profile_only__")
+        profile_ctx = get_relevant_memories(current_memory(), "__profile_only__")
         system = FASTPATH_PROMPT
         if profile_ctx and profile_ctx != "暂无相关记忆":
             system += f"\n\n{profile_ctx}"
@@ -1720,7 +1649,8 @@ def run_fastpath_in_thread(user_query: str, tool_name: str, tool_args: dict,
 
 def run_agent_in_thread(user_query: str, system_prompt: str, chat_history: list,
                         handler: SSECallbackHandler, trace: TraceCollector,
-                        max_iterations: int = MAX_ITERATIONS, on_finalize=None):
+                        max_iterations: int = MAX_ITERATIONS, on_finalize=None,
+                        user_id: str | None = None):
     """在后台线程中运行 Agent，通过 handler 发送 SSE 事件
 
     使用 stream_mode="messages" 实现 token 级流式：
@@ -1728,6 +1658,9 @@ def run_agent_in_thread(user_query: str, system_prompt: str, chat_history: list,
     - ToolMessage → 工具执行结果
     """
     import asyncio
+
+    if user_id:
+        bind_user_context(user_id)
 
     try:
         trace.add("agent_start", {"max_iterations": max_iterations})
@@ -1790,36 +1723,17 @@ def run_agent_in_thread(user_query: str, system_prompt: str, chat_history: list,
         handler.put("_done_signal", {})
 
 # ================= Flask 路由 =================
-session_memory = load_memory()
-
-# TRAVEL_AGENT_LITE=1 时跳过重量级初始化（RAG embedding 加载 / 会话创建），
+# TRAVEL_AGENT_LITE=1 时跳过重量级初始化（RAG embedding 加载），
 # 供 MCP 工具服务等只复用工具能力、不需要 Web 状态的场景使用
 _LITE_MODE = os.environ.get("TRAVEL_AGENT_LITE") == "1"
 
+user_db.init_db()
+
 if not _LITE_MODE:
-    # 初始化 RAG 向量索引
     memory_rag.init_rag()
-    if memory_rag.RAG_READY:
-        if not memory_rag.load_index():
-            memory_rag.rebuild_index(session_memory.get("facts", []))
-            print(f"[RAG] 初始索引构建完成: {len(session_memory.get('facts', []))} 条记忆")
+    print("[RAG] 嵌入模型就绪（索引按用户懒加载）")
 
-    # 启动时清理空会话文件
-    for fname in os.listdir(SESSIONS_DIR):
-        if not fname.endswith(".json"):
-            continue
-        try:
-            with open(os.path.join(SESSIONS_DIR, fname), "r", encoding="utf-8") as f:
-                s = json.load(f)
-            if len(s.get("messages", [])) == 0:
-                os.remove(os.path.join(SESSIONS_DIR, fname))
-        except Exception:
-            pass
-
-current_session = None if _LITE_MODE else create_session()
-
-# 每个会话一把互斥锁：同一会话同一时间只允许一个生成请求，
-# 防止多标签页/刷新重发导致的并发请求交叉写入消息、顺序错乱
+# 每个会话一把互斥锁：同一会话同一时间只允许一个生成请求
 _session_locks = {}
 _session_locks_guard = threading.Lock()
 
@@ -1830,6 +1744,44 @@ def _get_session_lock(sid: str) -> threading.Lock:
             lock = threading.Lock()
             _session_locks[sid] = lock
         return lock
+
+
+def _set_uid_cookie(resp, uid: str):
+    resp.set_cookie(
+        COOKIE_UID, uid,
+        max_age=COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="Lax",
+        path="/",
+    )
+    return resp
+
+
+@app.before_request
+def _ensure_user():
+    if request.method == "OPTIONS":
+        return None
+    uid = request.cookies.get(COOKIE_UID)
+    fresh = False
+    if not uid or not user_db.get_user(uid):
+        uid = user_db.create_anonymous_user()
+        fresh = True
+    g.user_id = uid
+    g.set_uid_cookie = fresh
+    _ctx_user_id.set(uid)
+    # 旧 JSON 数据只迁移一次，落到「首次访问」的用户
+    with _migrate_once_lock:
+        if user_db.migrate_legacy_if_needed(uid) and not _LITE_MODE and memory_rag.RAG_READY:
+            mem = user_db.load_memory(uid)
+            memory_rag.rebuild_index(mem.get("facts", []), user_id=uid)
+
+
+@app.after_request
+def _after_set_cookie(resp):
+    if getattr(g, "set_uid_cookie", False) and getattr(g, "user_id", None):
+        _set_uid_cookie(resp, g.user_id)
+    return resp
+
 
 @app.route("/")
 def index():
@@ -1845,47 +1797,218 @@ def dev_page_version():
     except OSError:
         return jsonify({"v": 0})
 
+
+@app.route("/api/auth/me", methods=["GET"])
+def api_auth_me():
+    user = user_db.get_user(g.user_id) or {}
+    anon = bool(user.get("is_anonymous", 1))
+    avatar = user_db.get_avatar_filename(g.user_id)
+    if avatar and not user_db.avatar_file_exists(g.user_id, AVATAR_DIR):
+        avatar = ""
+    name = (user_db.load_memory(g.user_id).get("user_profile") or {}).get("name") or ""
+    return jsonify({
+        "user_id": g.user_id,
+        "username": user.get("username"),
+        "is_anonymous": anon,
+        "guest_has_data": anon and user_db.guest_has_data(g.user_id),
+        "avatar": avatar,
+        "avatar_url": f"/api/auth/avatar?v={avatar}" if avatar else "",
+        "name": name,
+    })
+
+
+@app.route("/api/auth/profile", methods=["GET"])
+def api_auth_profile():
+    """个人信息弹窗完整资料"""
+    return jsonify(user_db.get_public_profile(g.user_id, avatar_dir=AVATAR_DIR))
+
+
+@app.route("/api/auth/avatar", methods=["GET"])
+def api_auth_avatar_get():
+    """当前用户头像文件；无头像返回 404"""
+    fname = user_db.get_avatar_filename(g.user_id)
+    if not fname:
+        return jsonify({"error": "无头像"}), 404
+    path = os.path.join(AVATAR_DIR, fname)
+    if not os.path.isfile(path):
+        return jsonify({"error": "文件不存在"}), 404
+    return send_from_directory(AVATAR_DIR, fname, max_age=86400)
+
+
+@app.route("/api/auth/avatar", methods=["POST"])
+def api_auth_avatar_upload():
+    """上传/更换头像（multipart file 字段名 file）"""
+    user = user_db.get_user(g.user_id) or {}
+    if user.get("is_anonymous"):
+        return jsonify({"error": "请先登录后再上传头像"}), 401
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "请选择图片文件"}), 400
+    raw_name = secure_filename(f.filename)
+    ext = os.path.splitext(raw_name)[1].lower()
+    if ext == ".jpeg":
+        ext = ".jpg"
+    if ext not in AVATAR_EXTS:
+        return jsonify({"error": "仅支持 jpg/png/webp/gif"}), 400
+    data = f.read(AVATAR_MAX_BYTES + 1)
+    if len(data) > AVATAR_MAX_BYTES:
+        return jsonify({"error": "图片不能超过 2MB"}), 400
+    if not data:
+        return jsonify({"error": "空文件"}), 400
+    # 简单魔数校验
+    ok_magic = (
+        data[:3] == b"\xff\xd8\xff"  # jpeg
+        or data[:8] == b"\x89PNG\r\n\x1a\n"  # png
+        or data[:6] in (b"GIF87a", b"GIF89a")  # gif
+        or (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP")  # webp
+    )
+    if not ok_magic:
+        return jsonify({"error": "文件不是有效图片"}), 400
+
+    # 清理旧头像
+    old = user_db.get_avatar_filename(g.user_id)
+    if old:
+        try:
+            os.remove(os.path.join(AVATAR_DIR, old))
+        except OSError:
+            pass
+
+    fname = f"{g.user_id}{ext}"
+    with open(os.path.join(AVATAR_DIR, fname), "wb") as out:
+        out.write(data)
+    user_db.set_avatar_filename(g.user_id, fname)
+    return jsonify({
+        "status": "ok",
+        "avatar": fname,
+        "avatar_url": f"/api/auth/avatar?v={fname}",
+    })
+
+
+@app.route("/api/auth/avatar", methods=["DELETE"])
+def api_auth_avatar_delete():
+    user = user_db.get_user(g.user_id) or {}
+    if user.get("is_anonymous"):
+        return jsonify({"error": "请先登录"}), 401
+    old = user_db.get_avatar_filename(g.user_id)
+    if old:
+        try:
+            os.remove(os.path.join(AVATAR_DIR, old))
+        except OSError:
+            pass
+    user_db.set_avatar_filename(g.user_id, "")
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/auth/register", methods=["POST"])
+def api_auth_register():
+    data = request.json or {}
+    ok, err = user_db.register_user(g.user_id, data.get("username", ""), data.get("password", ""))
+    if not ok:
+        return jsonify({"error": err}), 400
+    user = user_db.get_user(g.user_id)
+    resp = make_response(jsonify({
+        "status": "ok",
+        "user_id": g.user_id,
+        "username": user.get("username"),
+        "is_anonymous": False,
+    }))
+    return _set_uid_cookie(resp, g.user_id)
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    data = request.json or {}
+    guest_uid = g.user_id
+    uid, err = user_db.login_user(data.get("username", ""), data.get("password", ""))
+    if not uid:
+        return jsonify({"error": err}), 401
+
+    merge_opt = data.get("merge")
+    merge_stats = None
+    guest = user_db.get_user(guest_uid) if guest_uid and guest_uid != uid else None
+    if guest and guest.get("is_anonymous"):
+        has_data = user_db.guest_has_data(guest_uid)
+        do_merge = merge_opt if merge_opt is not None else has_data
+        if do_merge and has_data:
+            merge_stats = user_db.merge_user_data(guest_uid, uid)
+            if merge_stats.get("merged") and memory_rag.RAG_READY:
+                mem = user_db.load_memory(uid)
+                memory_rag.rebuild_index(mem.get("facts", []), user_id=uid)
+        elif guest_uid != uid:
+            # 丢弃访客：无数据或用户明确拒绝合并
+            user_db.delete_user(guest_uid)
+
+    g.user_id = uid
+    _ctx_user_id.set(uid)
+    user = user_db.get_user(uid)
+    resp = make_response(jsonify({
+        "status": "ok",
+        "user_id": uid,
+        "username": user.get("username"),
+        "is_anonymous": False,
+        "merged": bool(merge_stats and merge_stats.get("merged")),
+        "merge_stats": merge_stats,
+    }))
+    return _set_uid_cookie(resp, uid)
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    """退出：新建匿名用户 Cookie（不删账号数据）"""
+    uid = user_db.create_anonymous_user()
+    g.user_id = uid
+    _ctx_user_id.set(uid)
+    resp = make_response(jsonify({"status": "ok", "user_id": uid, "is_anonymous": True}))
+    return _set_uid_cookie(resp, uid)
+
+
+@app.route("/api/auth/password", methods=["POST"])
+def api_auth_password():
+    """已登录用户修改密码"""
+    data = request.json or {}
+    ok, err = user_db.change_password(
+        g.user_id,
+        data.get("old_password", ""),
+        data.get("new_password", ""),
+    )
+    if not ok:
+        return jsonify({"error": err}), 400
+    return jsonify({"status": "ok"})
+
+
 @app.route("/api/chat", methods=["POST"])
 def chat():
     """处理用户消息，SSE 流式返回 Agent 回复（LangChain 版）"""
-    data = request.json
+    data = request.json or {}
     user_query = data.get("message", "").strip()
     session_id = data.get("session_id", "")
     if not user_query:
         return jsonify({"error": "消息不能为空"}), 400
 
-    global session_memory, current_session
+    uid = g.user_id
+    memory = user_db.load_memory(uid)
+    bind_user_context(uid, memory)
+    if memory_rag.RAG_READY:
+        memory_rag.ensure_user_index(uid, memory.get("facts", []))
 
     # 初始化追踪
     trace = TraceCollector()
     trace.start(user_query)
 
-    # 根据查询复杂度动态决定最大迭代次数（简单问题省掉多余的 ReAct 轮次）
     max_iter = estimate_iterations(user_query)
     trace.add("config", {"max_iterations": max_iter})
-
-    # Fast-Path 检测：高频简单意图（查天气/预报/空气）走直连通道，省一整轮 LLM 决策
-    # 检测函数内部已有完整的排除词/城市校验逻辑，直接信任其结果，不再叠加复杂度门槛
     fast_path = detect_fast_path(user_query)
 
-    # 加载或创建会话
-    if session_id and session_id != current_session["id"]:
-        loaded = None
+    # 按请求加载会话，不使用全局 current_session
+    sess = None
+    if session_id:
         try:
-            loaded = load_session(session_id)
-        except (json.JSONDecodeError, KeyError, TypeError) as e:
+            sess = user_db.load_session(uid, session_id)
+        except Exception as e:
             trace.add_error(f"加载会话失败: {e}", "session_load")
-        if loaded:
-            current_session = loaded
-        else:
-            # 会话文件不存在或已损坏（可能被空会话清理删掉）：
-            # 必须新建，否则会把消息写进别的会话造成串台
-            current_session = create_session()
+    if not sess:
+        sess = user_db.create_session(uid)
 
-    # 捕获会话对象引用：本请求全程使用，后续请求切换全局 current_session 不影响本请求
-    sess = current_session
-
-    # 同一会话串行执行：上一条回复还在生成时拒绝新消息，防止消息交叉错乱
     lock = _get_session_lock(sess["id"])
     if not lock.acquire(blocking=False):
         return jsonify({"error": "上一条回复还在生成中，请稍候再发"}), 409
@@ -1893,39 +2016,30 @@ def chat():
     is_first = len(sess.get("messages", [])) == 0
 
     cities_found = re.findall(r'[一-龥]{2,6}|[A-Z][a-z]+(?:\s[A-Z][a-z]+)*', user_query)
-    update_query_history(session_memory, user_query, cities_found)
+    update_query_history(memory, user_query, cities_found)
+    save_memory(memory)
 
-    # 构建系统提示（含记忆上下文）
-    # 简单问题跳过 RAG 语义检索（省一次 CPU embedding），只注入用户画像
     memory_query = "__profile_only__" if max_iter == MIN_ITERATIONS else user_query
-    memory_context = get_relevant_memories(session_memory, memory_query)
+    memory_context = get_relevant_memories(memory, memory_query)
     system_content = SYSTEM_PROMPT
     if memory_context and memory_context != "暂无相关记忆":
         system_content += f"\n\n{memory_context}"
 
-    # 保存用户消息到会话
     sess.setdefault("messages", []).append({
         "role": "user", "content": user_query, "time": datetime.now().isoformat()
     })
-    save_session(sess)
+    user_db.save_session(uid, sess)
 
-    # 直接从会话持久化消息构建历史（不依赖全局状态，避免多标签页互相串台）
     chat_history = session_to_langchain_history(sess["messages"])
-
-    # 创建 SSE 回调处理器
     handler = SSECallbackHandler()
     finalize_state = {"done": False}
 
     def _finalize():
-        """生成线程收尾：保存助手回复并释放会话锁。
-
-        关键：这段逻辑跑在生成线程里（而不是 SSE 生成器里），
-        客户端断连/停止/超时都不影响回复落盘，历史记录不再丢失。
-        """
         if finalize_state["done"]:
             return
         finalize_state["done"] = True
         try:
+            bind_user_context(uid, user_db.load_memory(uid))
             final_reply = handler.full_reply.strip()
             if not final_reply and handler.had_error:
                 final_reply = "⚠️ 回复生成中断，请重试"
@@ -1937,30 +2051,30 @@ def chat():
                     "tool_calls": handler.tool_calls_log,
                     "time": datetime.now().isoformat()
                 })
-                save_session(sess)
+                user_db.save_session(uid, sess)
 
-            # 异步后处理（单次 LLM 调用完成摘要+事实提取+城市识别）
             if final_reply:
                 def _post_process():
                     try:
-                        post_process_conversation(session_memory, user_query, final_reply, handler.tool_calls_log)
+                        mem = user_db.load_memory(uid)
+                        bind_user_context(uid, mem)
+                        post_process_conversation(mem, user_query, final_reply)
                     except Exception as e:
                         print(f"[PostProcess] 后处理异常: {e}")
                 threading.Thread(target=_post_process, daemon=True).start()
         finally:
             lock.release()
 
-    # 启动后台线程：fast-path 直连 或 正常 Agent
     if fast_path:
         thread = threading.Thread(
             target=run_fastpath_in_thread,
-            args=(user_query, fast_path[0], fast_path[1], handler, trace, _finalize),
+            args=(user_query, fast_path[0], fast_path[1], handler, trace, _finalize, uid),
             daemon=True
         )
     else:
         thread = threading.Thread(
             target=run_agent_in_thread,
-            args=(user_query, system_content, chat_history, handler, trace, max_iter, _finalize),
+            args=(user_query, system_content, chat_history, handler, trace, max_iter, _finalize, uid),
             daemon=True
         )
     try:
@@ -1973,7 +2087,6 @@ def chat():
         nonlocal handler
         try:
             while True:
-                # 从队列获取事件（阻塞等待；复杂规划含思考轮，放长到 300s）
                 try:
                     event = handler.event_queue.get(timeout=300)
                 except queue.Empty:
@@ -1981,32 +2094,22 @@ def chat():
                     event = handler.event_queue.get_nowait()
 
                 event_type = event.get("type", "")
-
-                # 内部完成信号
                 if event_type == "_done_signal":
                     break
-
-                # 错误事件
                 if event_type == "error":
                     yield f"data: {json.dumps({'type': 'error', 'message': event.get('message', '未知错误')}, ensure_ascii=False)}\n\n"
                     continue
-
-                # 工具调用事件
                 if event_type == "tool":
                     yield f"data: {json.dumps({'type': 'tool', 'name': event.get('name', ''), 'emoji': event.get('emoji', '🔧')}, ensure_ascii=False)}\n\n"
                     continue
-
-                # Token 事件
                 if event_type == "token":
                     yield f"data: {json.dumps({'type': 'token', 'content': event.get('content', '')}, ensure_ascii=False)}\n\n"
                     continue
 
-            # 收尾保存已在生成线程完成，这里只回传 done 事件
             trace_summary = trace.finish()
             yield f"data: {json.dumps({'type': 'done', 'tool_calls': handler.tool_calls_log, 'iterations': handler.iterations, 'session_id': sess['id'], 'title': sess.get('title', '新对话'), 'trace': trace_summary}, ensure_ascii=False)}\n\n"
 
         except GeneratorExit:
-            # 客户端断连（关页/切会话/点停止）：生成线程继续后台运行并保存回复
             print(f"[Chat] 客户端断开连接，生成线程继续后台完成 (session={sess['id']})")
             raise
         except Exception as e:
@@ -2019,72 +2122,50 @@ def chat():
 # ================= 会话管理 API =================
 @app.route("/api/sessions", methods=["GET"])
 def api_list_sessions():
-    return jsonify({"sessions": list_sessions()})
+    return jsonify({"sessions": user_db.list_sessions(g.user_id)})
 
 @app.route("/api/sessions/new", methods=["POST"])
 def api_new_session():
-    global current_session
-    # 当前会话还是空白时直接复用，避免反复点"新对话"产生大量 0 消息的空会话文件
-    if current_session is not None and not current_session.get("messages"):
-        return jsonify({"session_id": current_session["id"], "title": current_session["title"]})
-    current_session = create_session()
-    return jsonify({"session_id": current_session["id"], "title": current_session["title"]})
+    sess = user_db.get_or_create_empty_session(g.user_id)
+    return jsonify({"session_id": sess["id"], "title": sess.get("title", "新对话")})
 
 @app.route("/api/sessions/<session_id>", methods=["GET"])
 def api_load_session(session_id):
-    global current_session
-    session = load_session(session_id)
+    session = user_db.load_session(g.user_id, session_id)
     if not session:
         return jsonify({"error": "会话不存在"}), 404
-    current_session = session
     return jsonify({"session": session})
 
 @app.route("/api/sessions/<session_id>", methods=["DELETE"])
 def api_delete_session(session_id):
-    global current_session
-    delete_session(session_id)
-    if current_session["id"] == session_id:
-        current_session = create_session()
+    user_db.delete_session(g.user_id, session_id)
     return jsonify({"status": "ok"})
 
 @app.route("/api/sessions/<session_id>/rename", methods=["POST"])
 def api_rename_session(session_id):
-    data = request.json
+    data = request.json or {}
     title = data.get("title", "新对话")
-    rename_session(session_id, title)
+    if not user_db.rename_session(g.user_id, session_id, title):
+        return jsonify({"error": "会话不存在"}), 404
     return jsonify({"status": "ok"})
-
-@app.route("/api/memory", methods=["GET"])
-def get_memory():
-    data = dict(session_memory)
-    data["_rag_status"] = {
-        "ready": memory_rag.RAG_READY,
-        "model": memory_rag.MODEL_NAME if memory_rag.RAG_READY else None,
-        "index_size": memory_rag._vectorstore.index.ntotal if memory_rag._vectorstore else 0
-    }
-    return jsonify(data)
 
 @app.route("/api/memory/facts", methods=["GET"])
 def get_facts():
-    return jsonify({"facts": session_memory.get("facts", [])})
-
-@app.route("/api/memory/search", methods=["POST"])
-def api_search_memory():
-    data = request.json
-    query = data.get("query", "")
-    results = search_memory(session_memory, query)
-    return jsonify({"results": results, "count": len(results)})
+    mem = user_db.load_memory(g.user_id)
+    return jsonify({"facts": mem.get("facts", [])})
 
 @app.route("/api/memory/profile", methods=["GET"])
 def api_profile():
-    return jsonify(session_memory.get("user_profile", {}))
+    mem = user_db.load_memory(g.user_id)
+    return jsonify(mem.get("user_profile", {}))
 
 @app.route("/api/memory/profile", methods=["PUT", "PATCH"])
 def api_update_profile():
     """更新用户画像字段（姓名/常驻/体质等）"""
-    global session_memory
+    uid = g.user_id
     data = request.json or {}
-    profile = session_memory.setdefault("user_profile", _default_memory()["user_profile"])
+    mem = user_db.load_memory(uid)
+    profile = mem.setdefault("user_profile", _default_memory()["user_profile"])
     if "name" in data:
         profile["name"] = str(data.get("name") or "").strip()[:40]
     if "home_city" in data:
@@ -2105,39 +2186,31 @@ def api_update_profile():
         profile["disliked_weather"] = [str(x) for x in data["disliked_weather"] if str(x).strip()][:10]
     if "activities" in data and isinstance(data["activities"], list):
         profile["activities"] = [str(x) for x in data["activities"] if str(x).strip()][:10]
-    session_memory["user_profile"] = profile
-    save_memory(session_memory, force_export=True)
+    mem["user_profile"] = profile
+    bind_user_context(uid, mem)
+    save_memory(mem, force_export=True)
     return jsonify({"status": "ok", "profile": profile})
 
 @app.route("/api/memory/facts/<int:fact_id>", methods=["DELETE"])
 def api_delete_fact(fact_id):
     """删除一条记忆事实并重建索引"""
-    global session_memory
-    facts = session_memory.get("facts", [])
+    uid = g.user_id
+    mem = user_db.load_memory(uid)
+    facts = mem.get("facts", [])
     before = len(facts)
-    session_memory["facts"] = [f for f in facts if f.get("id") != fact_id]
-    if len(session_memory["facts"]) == before:
+    mem["facts"] = [f for f in facts if f.get("id") != fact_id]
+    if len(mem["facts"]) == before:
         return jsonify({"error": "事实不存在"}), 404
-    save_memory(session_memory, rebuild_index=True, force_export=True)
-    return jsonify({"status": "ok", "remaining": len(session_memory["facts"])})
-
-@app.route("/api/memory/export", methods=["GET"])
-def export_md():
-    _export_memory_md(session_memory)
-    return jsonify({"status": "ok", "file": MEMORY_MD})
+    bind_user_context(uid, mem)
+    save_memory(mem, rebuild_index=True, force_export=True)
+    return jsonify({"status": "ok", "remaining": len(mem["facts"])})
 
 @app.route("/api/save-location", methods=["POST"])
 def api_save_location():
-    data = request.json
+    data = request.json or {}
     address = data.get("address", "")
+    bind_user_context(g.user_id)
     result = save_my_location.invoke({"address": address})
-    return jsonify(json.loads(result))
-
-@app.route("/api/weather-direct", methods=["POST"])
-def weather_direct():
-    data = request.json
-    city = data.get("city", "北京")
-    result = get_weather.invoke({"city": city})
     return jsonify(json.loads(result))
 
 if __name__ == "__main__":

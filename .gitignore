@@ -1,32 +1,65 @@
 # 敏感信息
 .env
+.env.local
+.env.*.local
 .user_location.json
+.user_location.json.migrated
 
 # Python
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
 .venv/
 venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.cache/
 
 # RAG 索引
 .memory/
 .faiss_index
 .faiss_ids.json
 
-# IDE
+# IDE / 编辑器
 .idea/
 .vscode/
 *.swp
+*.swo
+*~
 
-# 数据文件（可选，如果你想保留对话历史就注释掉）
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# 运行时数据（SQLite / 头像 / 导出 / 旧版会话）
+data/
 sessions/
+*.migrated
 agent_memory.json
+agent_memory.json.migrated
 agent_memory.backup.json
 agent_memory.md
 chat_history.json
 embedding_cache.npz
 eval_results/
 
+# SQLite 附属文件（防误放到仓库根目录）
+*.db
+*.db-shm
+*.db-wal
+
 # 运行日志
 *.log
+
+# 本地调试残留
+pw_dash*.png
+pw_dash*.py

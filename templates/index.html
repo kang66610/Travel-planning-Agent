@@ -100,7 +100,13 @@
 [data-theme="light"] .msg-bubble strong { color: #d97706; }
 [data-theme="light"] .msg-bubble em { color: #6366f1; }
 [data-theme="light"] .hero-weather { background: rgba(255,255,255,0.6); border-color: rgba(0,0,0,0.06); }
-[data-theme="light"] .hero-detail { background: rgba(240,242,245,0.6); }
+[data-theme="light"] .hero-detail {
+    background: rgba(255, 255, 255, 0.55);
+}
+[data-theme="light"] .hero-detail:hover {
+    background: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+}
 [data-theme="light"] .glass-card { background: rgba(255,255,255,0.6); border-color: rgba(0,0,0,0.06); }
 [data-theme="light"] .forecast-card { background: rgba(255,255,255,0.6); border-color: rgba(0,0,0,0.06); }
 [data-theme="light"] .index-item { background: rgba(255,255,255,0.6); border-color: rgba(0,0,0,0.06); }
@@ -997,6 +1003,7 @@ body {
     box-shadow: 0 4px 14px rgba(129, 140, 248, 0.22),
                 inset 0 1px 0 var(--sheen-top);
 }
+.quick-chip:active { transform: translateY(0) scale(0.96); }
 
 /* ═══ Right Panel: Dashboard ═══ */
 .dashboard {
@@ -1019,6 +1026,27 @@ body {
     backdrop-filter: blur(30px);
     overflow: hidden;
     flex-shrink: 0;
+    transition: background .45s ease, border-color .45s ease, box-shadow .45s ease;
+}
+
+.hero-wx-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.85;
+    border-radius: inherit;
+}
+
+.hero-wx-tint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.9;
+    transition: background .5s ease, opacity .5s ease;
 }
 
 .hero-weather::before {
@@ -1026,6 +1054,86 @@ body {
     position: absolute; inset: 0;
     background: radial-gradient(ellipse at 30% 20%, rgba(129,140,248,0.08), transparent 60%);
     pointer-events: none;
+    z-index: 0;
+}
+
+/* 天气主题底色（半透明） */
+.hero-weather.wx-sunny {
+    border-color: rgba(251, 191, 36, 0.28);
+    box-shadow: 0 12px 40px rgba(251, 191, 36, 0.08);
+}
+.hero-weather.wx-sunny .hero-wx-tint {
+    background:
+        radial-gradient(ellipse at 85% 15%, rgba(251, 191, 36, 0.35), transparent 45%),
+        radial-gradient(ellipse at 20% 80%, rgba(56, 189, 248, 0.12), transparent 50%),
+        linear-gradient(160deg, rgba(251, 191, 36, 0.08), transparent 55%);
+}
+.hero-weather.wx-cloudy {
+    border-color: rgba(148, 163, 184, 0.25);
+}
+.hero-weather.wx-cloudy .hero-wx-tint {
+    background:
+        radial-gradient(ellipse at 20% 30%, rgba(203, 213, 225, 0.22), transparent 50%),
+        radial-gradient(ellipse at 75% 20%, rgba(148, 163, 184, 0.18), transparent 45%),
+        linear-gradient(180deg, rgba(100, 116, 139, 0.12), transparent 60%);
+}
+.hero-weather.wx-rain {
+    border-color: rgba(56, 189, 248, 0.3);
+    box-shadow: 0 12px 36px rgba(14, 165, 233, 0.1);
+}
+.hero-weather.wx-rain .hero-wx-tint {
+    background:
+        linear-gradient(180deg, rgba(30, 58, 138, 0.35), rgba(14, 165, 233, 0.12) 55%, transparent 85%),
+        radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.2), transparent 55%);
+}
+.hero-weather.wx-thunder {
+    border-color: rgba(167, 139, 250, 0.35);
+}
+.hero-weather.wx-thunder .hero-wx-tint {
+    background:
+        linear-gradient(180deg, rgba(49, 46, 129, 0.45), rgba(30, 58, 138, 0.25) 50%, transparent),
+        radial-gradient(ellipse at 70% 10%, rgba(167, 139, 250, 0.25), transparent 40%);
+}
+.hero-weather.wx-thunder.wx-flash .hero-wx-tint {
+    background: rgba(255, 255, 255, 0.28);
+    transition: none;
+}
+.hero-weather.wx-snow {
+    border-color: rgba(186, 230, 253, 0.35);
+}
+.hero-weather.wx-snow .hero-wx-tint {
+    background:
+        linear-gradient(180deg, rgba(224, 242, 254, 0.18), rgba(125, 211, 252, 0.1) 40%, transparent),
+        radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.2), transparent 50%);
+}
+.hero-weather.wx-fog {
+    border-color: rgba(148, 163, 184, 0.3);
+}
+.hero-weather.wx-fog .hero-wx-tint {
+    background:
+        linear-gradient(180deg, rgba(148, 163, 184, 0.28), rgba(100, 116, 139, 0.15) 50%, transparent),
+        radial-gradient(ellipse at 40% 60%, rgba(226, 232, 240, 0.15), transparent 55%);
+}
+.hero-weather.wx-dust {
+    border-color: rgba(251, 146, 60, 0.3);
+}
+.hero-weather.wx-dust .hero-wx-tint {
+    background:
+        linear-gradient(160deg, rgba(180, 83, 9, 0.28), rgba(251, 146, 60, 0.12) 45%, transparent),
+        radial-gradient(ellipse at 60% 40%, rgba(234, 179, 8, 0.15), transparent 50%);
+}
+.hero-weather.wx-clear .hero-wx-tint {
+    background: radial-gradient(ellipse at 30% 20%, rgba(129,140,248,0.1), transparent 60%);
+}
+
+[data-theme="light"] .hero-weather.wx-rain .hero-wx-tint {
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.2), rgba(14, 165, 233, 0.08), transparent);
+}
+[data-theme="light"] .hero-weather.wx-sunny .hero-wx-tint {
+    background: radial-gradient(ellipse at 85% 15%, rgba(251, 191, 36, 0.28), transparent 45%);
+}
+[data-theme="light"] .hero-weather.wx-snow .hero-wx-tint {
+    background: linear-gradient(180deg, rgba(186, 230, 253, 0.35), transparent 60%);
 }
 
 .hero-top {
@@ -1046,6 +1154,11 @@ body {
     background: rgba(251, 191, 36, 0.12);
     color: var(--accent-amber);
     font-family: var(--font-mono);
+    animation: badgePulse 3s ease-in-out infinite;
+}
+@keyframes badgePulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+    50% { box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.12); }
 }
 
 .hero-weather-text {
@@ -1090,6 +1203,32 @@ body {
     background: rgba(15, 23, 42, 0.4);
     border-radius: var(--radius-md);
     border: 1px solid rgba(99, 102, 241, 0.06);
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 0.35s ease,
+                box-shadow 0.35s ease,
+                background 0.35s ease;
+}
+
+.hero-detail::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.06) 50%, transparent 70%);
+    transform: translateX(-120%);
+    transition: none;
+    pointer-events: none;
+}
+
+.hero-detail:hover {
+    transform: translateY(-3px);
+    border-color: rgba(129, 140, 248, 0.28);
+    background: rgba(30, 41, 59, 0.55);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.hero-detail:hover::after {
+    animation: cardSheen 0.7s ease forwards;
 }
 
 .hero-detail .detail-label {
@@ -1101,10 +1240,64 @@ body {
 .hero-detail .detail-value {
     font-family: var(--font-display);
     font-size: 1.2rem; color: var(--text-primary);
+    animation: valuePop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .hero-detail .detail-icon {
-    font-size: 1.1rem; margin-bottom: 4px; display: block;
+    font-size: 1.1rem; margin-bottom: 4px;
+    display: inline-block;
+    will-change: transform;
+    filter: drop-shadow(0 0 6px rgba(255,255,255,0.12));
+}
+
+.hero-detail.hd-feels .detail-icon {
+    animation: iconTherm 2.8s ease-in-out infinite;
+}
+.hero-detail.hd-humidity .detail-icon {
+    animation: iconDrip 2.4s ease-in-out infinite;
+}
+.hero-detail.hd-wind .detail-icon {
+    animation: iconSway 2.6s ease-in-out infinite;
+}
+.hero-detail.hd-dir .detail-icon {
+    animation: iconCompass 4s ease-in-out infinite;
+}
+.hero-detail.hd-feels .detail-value { animation-delay: 0.12s; }
+.hero-detail.hd-humidity .detail-value { animation-delay: 0.2s; }
+.hero-detail.hd-wind .detail-value { animation-delay: 0.28s; }
+.hero-detail.hd-dir .detail-value { animation-delay: 0.36s; }
+
+.hero-detail:hover .detail-icon {
+    animation-play-state: paused;
+    transform: scale(1.18);
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes iconTherm {
+    0%, 100% { transform: translateY(0) rotate(-6deg); }
+    50% { transform: translateY(-3px) rotate(6deg); }
+}
+@keyframes iconDrip {
+    0%, 100% { transform: translateY(0) scale(1); }
+    40% { transform: translateY(3px) scale(0.94); }
+    60% { transform: translateY(-2px) scale(1.06); }
+}
+@keyframes iconSway {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    25% { transform: translateX(3px) rotate(8deg); }
+    75% { transform: translateX(-3px) rotate(-8deg); }
+}
+@keyframes iconCompass {
+    0%, 100% { transform: rotate(-12deg); }
+    50% { transform: rotate(18deg); }
+}
+@keyframes valuePop {
+    from { opacity: 0; transform: translateY(6px) scale(0.92); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cardSheen {
+    from { transform: translateX(-120%); }
+    to { transform: translateX(120%); }
 }
 
 /* ═══ Section Title ═══ */
@@ -1120,7 +1313,17 @@ body {
 .section-title::after {
     content: '';
     flex: 1; height: 1px;
-    background: linear-gradient(90deg, var(--border-glass), transparent);
+    background:
+        linear-gradient(90deg, var(--border-glass), transparent),
+        linear-gradient(90deg, transparent, rgba(129,140,248,0.45), transparent);
+    background-size: 100% 100%, 40% 100%;
+    background-repeat: no-repeat;
+    background-position: 0 0, -40% 0;
+    animation: titleLineSweep 3.5s ease-in-out infinite;
+}
+@keyframes titleLineSweep {
+    0%, 40% { background-position: 0 0, -40% 0; }
+    100% { background-position: 0 0, 140% 0; }
 }
 
 /* ═══ Glass Cards Grid ═══ */
@@ -1128,7 +1331,7 @@ body {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 14px;
-    flex-shrink: 0;
+    flex-shrink: 0; 
 }
 
 .glass-card {
@@ -1147,6 +1350,16 @@ body {
     height: 1px;
     background: linear-gradient(90deg, transparent, rgba(255,255,255,0.06), transparent);
 }
+.glass-card::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(120deg, transparent 35%, rgba(255,255,255,0.05) 50%, transparent 65%);
+    transform: translateX(-130%);
+    pointer-events: none;
+}
+.glass-card:hover::after {
+    animation: cardSheen 0.75s ease forwards;
+}
 
 .glass-card:hover {
     border-color: var(--border-glow);
@@ -1159,8 +1372,14 @@ body {
     filter: drop-shadow(0 0 8px rgba(255,255,255,0.1));
     display: inline-block;
     transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: weatherIconFloat 5s ease-in-out infinite;
 }
-.glass-card:hover .card-icon { transform: scale(1.15) translateY(-2px); }
+.glass-card:nth-child(2n) .card-icon { animation-delay: 0.7s; }
+.glass-card:nth-child(3n) .card-icon { animation-delay: 1.4s; }
+.glass-card:hover .card-icon {
+    animation-play-state: paused;
+    transform: scale(1.15) translateY(-2px);
+}
 
 .card-label {
     font-family: var(--font-mono);
@@ -1189,6 +1408,18 @@ body {
 .aqi-bar-fill {
     height: 100%; border-radius: 2px;
     transition: width 1s cubic-bezier(0.16, 1, 0.3, 1);
+    position: relative;
+    overflow: hidden;
+}
+.aqi-bar-fill::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+    animation: barShimmer 2.2s ease-in-out infinite;
+}
+@keyframes barShimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
 }
 
 /* ═══ Forecast Row ═══ */
@@ -1226,6 +1457,11 @@ body {
     padding: 16px;
     backdrop-filter: blur(20px);
     flex-shrink: 0;
+    transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+.chart-container:hover {
+    border-color: var(--border-glow);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .chart-container canvas {
     width: 100%;
@@ -1239,6 +1475,14 @@ body {
     border-radius: var(--radius-lg);
     padding: 20px;
     backdrop-filter: blur(20px);
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 0.35s ease,
+                box-shadow 0.35s ease;
+}
+.budget-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-glow);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
 }
 .budget-row {
     display: flex; justify-content: space-between; align-items: center;
@@ -1255,7 +1499,10 @@ body {
     display: flex; justify-content: space-between; align-items: center;
     font-size: 1rem; font-weight: 700;
 }
-.budget-total .budget-value { color: var(--accent-amber); font-size: 1.2rem; }
+.budget-total .budget-value {
+    color: var(--accent-amber); font-size: 1.2rem;
+    animation: valuePop 0.6s 0.15s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
 
 /* ═══ Export Button ═══ */
 .btn-export {
@@ -1369,12 +1616,19 @@ body {
     width: 26px; height: 26px; border-radius: 50%;
     cursor: pointer; font-size: 0.75rem;
     display: flex; align-items: center; justify-content: center;
-    color: var(--text-muted); transition: all 0.2s;
+    color: var(--text-muted); transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
     z-index: 2;
 }
 .fav-btn:hover, .fav-btn.active {
     color: var(--accent-amber);
     background: rgba(251,191,36,0.15);
+}
+.fav-btn:hover { transform: scale(1.15); }
+.fav-btn.active { animation: starPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes starPop {
+    0% { transform: scale(0.6) rotate(-20deg); }
+    60% { transform: scale(1.25) rotate(8deg); }
+    100% { transform: scale(1) rotate(0); }
 }
 .fav-list-card {
     display: flex; align-items: center; gap: 10px;
@@ -1383,6 +1637,14 @@ body {
     border: 1px solid var(--border-glass);
     border-radius: var(--radius-md);
     margin-bottom: 8px;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 0.3s ease,
+                background 0.3s ease;
+}
+.fav-list-card:hover {
+    transform: translateX(4px);
+    border-color: var(--border-glow);
+    background: rgba(129, 140, 248, 0.06);
 }
 .fav-list-card .fav-info { flex: 1; min-width: 0; }
 .fav-list-card .fav-name {
@@ -1395,8 +1657,12 @@ body {
 .fav-list-card .fav-remove {
     border: none; background: transparent; cursor: pointer;
     color: var(--text-muted); font-size: 0.8rem;
+    transition: transform 0.2s ease, color 0.2s ease;
 }
-.fav-list-card .fav-remove:hover { color: var(--accent-rose); }
+.fav-list-card .fav-remove:hover {
+    color: var(--accent-rose);
+    transform: scale(1.2);
+}
 
 /* 记忆编辑弹层 */
 .modal-overlay {
@@ -1481,6 +1747,242 @@ body {
     color: var(--accent-indigo);
     border-color: var(--accent-indigo);
 }
+.auth-chip {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 0.78rem; color: var(--text-secondary);
+    position: relative;
+}
+.auth-chip > #btnAuth {
+    border: 1px solid var(--border-btn);
+    background: var(--bg-btn-glass);
+    color: var(--text-primary);
+    border-radius: 8px;
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 0.78rem;
+}
+.auth-chip > #btnAuth:hover { border-color: var(--accent-indigo); color: var(--accent-indigo); }
+.auth-user-wrap {
+    position: relative;
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 8px 4px 4px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background .2s, border-color .2s;
+}
+.auth-user-wrap:hover,
+.auth-user-wrap.open {
+    background: rgba(129,140,248,0.12);
+    border-color: var(--border-glass);
+}
+.auth-avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    object-fit: cover;
+    background: linear-gradient(135deg, rgba(129,140,248,0.5), rgba(56,189,248,0.35));
+    border: 1px solid var(--border-glass);
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.72rem; color: #fff; font-weight: 600;
+}
+.auth-avatar img {
+    width: 100%; height: 100%; border-radius: 50%; object-fit: cover;
+}
+.auth-chip .auth-name {
+    max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--accent-indigo);
+}
+.auth-hover-menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    min-width: 148px;
+    padding: 14px 6px 6px; /* 上方留桥接区，鼠标移过去不容易断 */
+    border-radius: 0 0 12px 12px;
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 1000;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .15s ease, visibility .15s ease;
+    transition-delay: .4s; /* 离开后多停一会再收起 */
+}
+.auth-hover-menu::before {
+    content: "";
+    position: absolute;
+    inset: 14px 0 0 0;
+    border-radius: 12px;
+    border: 1px solid var(--border-glass);
+    background: var(--bg-panel, #1a1b26);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+    z-index: -1;
+}
+[data-theme="light"] .auth-hover-menu::before { background: #fff; }
+.auth-user-wrap:hover .auth-hover-menu,
+.auth-user-wrap.open .auth-hover-menu {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s; /* 进入立刻显示 */
+}
+.auth-hover-menu button {
+    position: relative;
+    z-index: 1;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.8rem;
+}
+.auth-hover-menu button:hover {
+    background: rgba(129,140,248,0.12);
+    color: var(--accent-indigo);
+}
+.auth-modal-backdrop {
+    position: fixed; inset: 0; z-index: 9999;
+    background: rgba(0,0,0,0.45);
+    display: none; align-items: center; justify-content: center;
+    padding: 20px;
+}
+.auth-modal-backdrop.open { display: flex; }
+.auth-modal {
+    width: min(360px, 100%);
+    background: var(--bg-panel, #1a1b26);
+    border: 1px solid var(--border-glass);
+    border-radius: 16px;
+    padding: 22px 22px 18px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+}
+.profile-modal { width: min(420px, 100%); }
+[data-theme="light"] .auth-modal { background: #fff; }
+.auth-modal h3 { margin: 0 0 6px; font-size: 1.1rem; }
+.auth-modal p { margin: 0 0 14px; font-size: 0.82rem; color: var(--text-secondary); }
+.auth-modal label { display: block; font-size: 0.78rem; margin: 10px 0 4px; color: var(--text-secondary); }
+.auth-modal input {
+    width: 100%; box-sizing: border-box;
+    padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--border-glass);
+    background: rgba(255,255,255,0.04);
+    color: var(--text-primary); font-size: 0.9rem;
+}
+.auth-modal .auth-actions { display: flex; gap: 8px; margin-top: 16px; }
+.auth-modal .auth-actions button {
+    flex: 1; padding: 10px; border-radius: 10px; cursor: pointer; border: none;
+    font-size: 0.88rem;
+    transition: background .2s ease, border-color .2s ease, color .2s ease,
+                transform .15s ease, box-shadow .2s ease, filter .2s ease;
+}
+.auth-modal .btn-auth-primary {
+    background: var(--accent-indigo);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(129, 140, 248, 0.25);
+}
+.auth-modal .btn-auth-primary:hover {
+    filter: brightness(1.12);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(129, 140, 248, 0.4);
+}
+.auth-modal .btn-auth-primary:active {
+    transform: translateY(0);
+    filter: brightness(0.95);
+    box-shadow: 0 2px 8px rgba(129, 140, 248, 0.25);
+}
+.auth-modal .btn-auth-ghost {
+    background: transparent;
+    border: 1px solid var(--border-glass) !important;
+    color: var(--text-secondary);
+}
+.auth-modal .btn-auth-ghost:hover {
+    color: var(--text-primary);
+    border-color: var(--accent-indigo) !important;
+    background: rgba(129, 140, 248, 0.1);
+    transform: translateY(-1px);
+}
+.auth-modal .btn-auth-ghost:active {
+    transform: translateY(0);
+    background: rgba(129, 140, 248, 0.16);
+}
+.auth-modal .auth-err { color: #f87171; font-size: 0.78rem; min-height: 1.2em; margin-top: 8px; }
+.auth-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.auth-tabs button {
+    flex: 1; padding: 8px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border-glass);
+    background: transparent; color: var(--text-secondary); font-size: 0.82rem;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, transform .15s ease;
+}
+.auth-tabs button:hover {
+    color: var(--text-primary);
+    border-color: var(--accent-indigo);
+    background: rgba(129,140,248,0.08);
+}
+.auth-tabs button.active {
+    background: rgba(129,140,248,0.15);
+    color: var(--text-primary);
+    border-color: var(--accent-indigo);
+}
+.profile-head {
+    display: flex; align-items: center; gap: 16px;
+    margin-bottom: 16px;
+}
+.profile-avatar-lg {
+    width: 72px; height: 72px; border-radius: 50%;
+    background: linear-gradient(135deg, rgba(129,140,248,0.55), rgba(56,189,248,0.35));
+    border: 2px solid var(--border-glass);
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 1.4rem; font-weight: 700;
+}
+.profile-avatar-lg img { width: 100%; height: 100%; object-fit: cover; }
+.profile-avatar-actions { display: flex; flex-direction: column; gap: 6px; }
+.profile-avatar-actions button,
+.profile-avatar-actions label {
+    border: 1px solid var(--border-glass);
+    background: var(--bg-btn-glass, rgba(255,255,255,0.04));
+    color: var(--text-primary);
+    border-radius: 8px;
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 0.78rem;
+    text-align: center;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, transform .15s ease;
+}
+.profile-avatar-actions button:hover,
+.profile-avatar-actions label:hover {
+    border-color: var(--accent-indigo);
+    color: var(--accent-indigo);
+    background: rgba(129, 140, 248, 0.12);
+    transform: translateY(-1px);
+}
+.profile-avatar-actions button:active,
+.profile-avatar-actions label:active {
+    transform: translateY(0);
+    background: rgba(129, 140, 248, 0.18);
+}
+.profile-avatar-actions input[type=file] { display: none; }
+.profile-grid {
+    display: grid;
+    grid-template-columns: 88px 1fr;
+    gap: 8px 10px;
+    font-size: 0.86rem;
+    margin-bottom: 8px;
+}
+.profile-grid .k { color: var(--text-secondary); }
+.profile-grid .v { color: var(--text-primary); word-break: break-all; }
+.profile-section-title {
+    margin: 16px 0 6px;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    border-top: 1px solid var(--border-glass);
+    padding-top: 12px;
+}
 
 /* ═══ Export Button ═══ */
 
@@ -1492,12 +1994,15 @@ body {
     padding: 16px 14px;
     text-align: center;
     backdrop-filter: blur(20px);
-    transition: all 0.35s;
+    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    position: relative;
+    overflow: hidden;
 }
 
 .forecast-card:hover {
     border-color: var(--border-glow);
-    transform: translateY(-2px);
+    transform: translateY(-4px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
 }
 
 .forecast-date {
@@ -1506,7 +2011,20 @@ body {
     letter-spacing: 0.08em; margin-bottom: 10px;
 }
 
-.forecast-icon { font-size: 2rem; margin-bottom: 8px; }
+.forecast-icon {
+    font-size: 2rem; margin-bottom: 8px;
+    display: inline-block;
+    animation: weatherIconFloat 4.5s ease-in-out infinite;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.forecast-card:nth-child(2) .forecast-icon { animation-delay: 0.4s; }
+.forecast-card:nth-child(3) .forecast-icon { animation-delay: 0.8s; }
+.forecast-card:nth-child(4) .forecast-icon { animation-delay: 1.2s; }
+.forecast-card:nth-child(5) .forecast-icon { animation-delay: 1.6s; }
+.forecast-card:hover .forecast-icon {
+    animation-play-state: paused;
+    transform: scale(1.2) translateY(-2px);
+}
 
 .forecast-weather {
     font-size: 0.82rem; color: var(--text-secondary);
@@ -1516,6 +2034,7 @@ body {
 .forecast-temp {
     font-family: var(--font-display);
     font-size: 1.15rem; color: var(--text-primary);
+    animation: valuePop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .forecast-temp-range {
@@ -1537,12 +2056,30 @@ body {
     border-radius: var(--radius-md);
     padding: 14px;
     text-align: center;
-    transition: all 0.3s;
+    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.index-item:hover { border-color: var(--border-glow); }
+.index-item:hover {
+    border-color: var(--border-glow);
+    transform: translateY(-3px);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+}
 
-.index-icon { font-size: 1.3rem; margin-bottom: 6px; }
+.index-icon {
+    font-size: 1.3rem; margin-bottom: 6px;
+    display: inline-block;
+    animation: weatherIconFloat 3.8s ease-in-out infinite;
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.index-item:nth-child(2) .index-icon { animation-delay: 0.3s; }
+.index-item:nth-child(3) .index-icon { animation-delay: 0.6s; }
+.index-item:nth-child(4) .index-icon { animation-delay: 0.9s; }
+.index-item:nth-child(5) .index-icon { animation-delay: 1.2s; }
+.index-item:nth-child(6) .index-icon { animation-delay: 1.5s; }
+.index-item:hover .index-icon {
+    animation-play-state: paused;
+    transform: scale(1.2);
+}
 
 .index-name {
     font-size: 0.68rem; color: var(--text-muted);
@@ -1645,6 +2182,17 @@ body {
             </div>
         </div>
         <div class="header-right">
+            <div class="auth-chip" id="authChip">
+                <div class="auth-user-wrap" id="authUserWrap" style="display:none;" title="账号菜单">
+                    <div class="auth-avatar" id="authAvatar"><span id="authAvatarLetter">?</span></div>
+                    <span class="auth-name" id="authName">用户</span>
+                    <div class="auth-hover-menu" id="authHoverMenu">
+                        <button type="button" id="menuProfile">个人信息</button>
+                        <button type="button" id="menuLogout">退出登录</button>
+                    </div>
+                </div>
+                <button type="button" id="btnAuth">登录</button>
+            </div>
             <button class="header-icon-btn" id="btnMemory" title="天机记忆库">🧠</button>
             <button class="theme-toggle" id="themeToggle" title="切换主题">🌙</button>
             <div class="header-time">
@@ -1653,6 +2201,63 @@ body {
             </div>
         </div>
     </header>
+
+    <div class="auth-modal-backdrop" id="authModal">
+        <div class="auth-modal" role="dialog" aria-labelledby="authTitle">
+            <div class="auth-tabs">
+                <button type="button" class="active" data-tab="login">登录</button>
+                <button type="button" data-tab="register">注册</button>
+            </div>
+            <h3 id="authTitle">登录账号</h3>
+            <p id="authHint">登录后换设备也能找回会话与记忆</p>
+            <label for="authUser" id="authUserLabel">用户名</label>
+            <input id="authUser" autocomplete="username" maxlength="32">
+            <label for="authPass" id="authPassLabel">密码</label>
+            <input id="authPass" type="password" autocomplete="current-password" maxlength="64">
+            <div id="authPassExtra" style="display:none;">
+                <label for="authPassNew">新密码</label>
+                <input id="authPassNew" type="password" autocomplete="new-password" maxlength="64">
+            </div>
+            <div class="auth-err" id="authErr"></div>
+            <div class="auth-actions">
+                <button type="button" class="btn-auth-ghost" id="authCancel">取消</button>
+                <button type="button" class="btn-auth-primary" id="authSubmit">登录</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="auth-modal-backdrop" id="profileModal">
+        <div class="auth-modal profile-modal" role="dialog" aria-labelledby="profileTitle">
+            <h3 id="profileTitle">个人信息</h3>
+            <p>查看资料、更换头像与修改密码</p>
+            <div class="profile-head">
+                <div class="profile-avatar-lg" id="profileAvatarLg"><span id="profileAvatarLetter">?</span></div>
+                <div class="profile-avatar-actions">
+                    <label for="avatarFileInput">上传 / 更换头像</label>
+                    <input type="file" id="avatarFileInput" accept="image/jpeg,image/png,image/webp,image/gif">
+                    <button type="button" id="btnRemoveAvatar">移除头像</button>
+                </div>
+            </div>
+            <div class="profile-grid" id="profileGrid">
+                <div class="k">用户名</div><div class="v" id="pfUsername">—</div>
+                <div class="k">显示名</div><div class="v" id="pfName">—</div>
+                <div class="k">常驻城市</div><div class="v" id="pfHome">—</div>
+                <div class="k">体质</div><div class="v" id="pfClothing">—</div>
+                <div class="k">常查城市</div><div class="v" id="pfFavs">—</div>
+                <div class="k">备注</div><div class="v" id="pfNotes">—</div>
+            </div>
+            <div class="profile-section-title">修改密码</div>
+            <label for="pfOldPass">原密码</label>
+            <input id="pfOldPass" type="password" autocomplete="current-password">
+            <label for="pfNewPass">新密码</label>
+            <input id="pfNewPass" type="password" autocomplete="new-password">
+            <div class="auth-err" id="profileErr"></div>
+            <div class="auth-actions">
+                <button type="button" class="btn-auth-ghost" id="profileClose">关闭</button>
+                <button type="button" class="btn-auth-primary" id="profileSavePass">保存密码</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Left Half: Sidebar + Chat -->
     <div class="left-half">
@@ -1699,7 +2304,6 @@ body {
                 </button>
             </div>
             <div class="quick-actions">
-                <span class="quick-label">天气快捷查询</span>
                 <span class="quick-chip" data-city="北京">🌤️ 北京</span>
                 <span class="quick-chip" data-city="上海">🌃 上海</span>
                 <span class="quick-chip" data-city="广州">🌺 广州</span>
@@ -2035,6 +2639,272 @@ function updateParticlesForWeather(weather) {
     if (type !== currentWeatherType) initParticles(type);
 }
 
+// ═══ Hero 天气卡片：半透明动态天气特效 ═══
+let _heroWxRaf = 0;
+let _heroWxStop = null;
+
+function classifyHeroWeather(weather) {
+    const w = weather || '';
+    if (/雷|暴雨|雷阵雨/.test(w)) return 'wx-thunder';
+    if (/雪|雨夹雪/.test(w)) return 'wx-snow';
+    if (/雨|阵雨|冻雨/.test(w)) return 'wx-rain';
+    if (/沙|扬沙|沙尘|浮尘/.test(w)) return 'wx-dust';
+    if (/雾|霾/.test(w)) return 'wx-fog';
+    if (/阴|多云|云/.test(w) && !/^晴$/.test(w)) return 'wx-cloudy';
+    if (/晴/.test(w)) return 'wx-sunny';
+    return 'wx-clear';
+}
+
+function stopHeroWeatherFx() {
+    if (_heroWxRaf) {
+        cancelAnimationFrame(_heroWxRaf);
+        _heroWxRaf = 0;
+    }
+    if (typeof _heroWxStop === 'function') {
+        _heroWxStop();
+        _heroWxStop = null;
+    }
+}
+
+function mountHeroWeatherFx() {
+    stopHeroWeatherFx();
+    const card = dashboardContent && dashboardContent.querySelector('.hero-weather');
+    if (!card) return;
+    const canvas = card.querySelector('.hero-wx-canvas');
+    if (!canvas) return;
+    // 系统开启「减少动态效果」时仅保留主题底色，不跑粒子动画
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        canvas.style.display = 'none';
+        return;
+    }
+    canvas.style.display = '';
+    const ctx2 = canvas.getContext('2d');
+    const weather = card.dataset.weather || '';
+    const kind = classifyHeroWeather(weather).replace('wx-', '');
+
+    const resize = () => {
+        const rect = card.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
+        canvas._cssW = rect.width;
+        canvas._cssH = rect.height;
+    };
+    resize();
+
+    const W = () => canvas._cssW || card.clientWidth;
+    const H = () => canvas._cssH || card.clientHeight;
+
+    let parts = [];
+    let t = 0;
+    let flashTimer = 0;
+
+    const spawn = (n, factory) => {
+        parts = [];
+        for (let i = 0; i < n; i++) parts.push(factory(i));
+    };
+
+    if (kind === 'rain' || kind === 'thunder') {
+        const heavy = /暴|大|雷/.test(weather);
+        spawn(heavy ? 70 : 45, () => ({
+            x: Math.random() * W(),
+            y: Math.random() * H(),
+            len: 8 + Math.random() * (heavy ? 16 : 10),
+            speed: (heavy ? 7 : 4.5) + Math.random() * 4,
+            drift: -0.6 + Math.random() * 0.4,
+            w: 0.8 + Math.random() * 1.2,
+            a: 0.25 + Math.random() * 0.35,
+        }));
+    } else if (kind === 'snow') {
+        spawn(40, () => ({
+            x: Math.random() * W(),
+            y: Math.random() * H(),
+            r: 1.2 + Math.random() * 2.8,
+            speed: 0.4 + Math.random() * 1.1,
+            wobble: Math.random() * Math.PI * 2,
+            wobbleSp: 0.015 + Math.random() * 0.02,
+            a: 0.35 + Math.random() * 0.4,
+        }));
+    } else if (kind === 'sunny') {
+        spawn(18, () => ({
+            x: Math.random() * W(),
+            y: Math.random() * H() * 0.7,
+            r: 1 + Math.random() * 2,
+            pulse: Math.random() * Math.PI * 2,
+            sp: 0.02 + Math.random() * 0.03,
+            a: 0.15 + Math.random() * 0.25,
+            vx: (Math.random() - 0.5) * 0.25,
+            vy: (Math.random() - 0.5) * 0.2,
+        }));
+    } else if (kind === 'cloudy') {
+        spawn(5, (i) => ({
+            x: (i / 5) * W() + Math.random() * 40,
+            y: 10 + Math.random() * H() * 0.45,
+            rx: 50 + Math.random() * 70,
+            ry: 18 + Math.random() * 22,
+            vx: 0.15 + Math.random() * 0.25,
+            a: 0.08 + Math.random() * 0.1,
+        }));
+    } else if (kind === 'fog') {
+        spawn(4, (i) => ({
+            x: Math.random() * W(),
+            y: (i / 4) * H(),
+            rx: W() * 0.45,
+            ry: 30 + Math.random() * 40,
+            vx: 0.08 + Math.random() * 0.12,
+            a: 0.1 + Math.random() * 0.08,
+            phase: Math.random() * Math.PI * 2,
+        }));
+    } else if (kind === 'dust') {
+        spawn(35, () => ({
+            x: Math.random() * W(),
+            y: Math.random() * H(),
+            r: 0.8 + Math.random() * 2,
+            vx: 0.4 + Math.random() * 0.8,
+            vy: -0.15 + Math.random() * 0.3,
+            a: 0.15 + Math.random() * 0.25,
+        }));
+    } else {
+        spawn(12, () => ({
+            x: Math.random() * W(),
+            y: Math.random() * H(),
+            r: 0.8 + Math.random() * 1.5,
+            vx: (Math.random() - 0.5) * 0.2,
+            vy: (Math.random() - 0.5) * 0.2,
+            a: 0.12 + Math.random() * 0.15,
+            pulse: Math.random() * Math.PI * 2,
+        }));
+    }
+
+    const onResize = () => resize();
+    window.addEventListener('resize', onResize);
+    _heroWxStop = () => window.removeEventListener('resize', onResize);
+
+    const draw = () => {
+        const w = W(), h = H();
+        ctx2.clearRect(0, 0, w, h);
+        t += 1;
+
+        if (kind === 'rain' || kind === 'thunder') {
+            for (const p of parts) {
+                p.y += p.speed;
+                p.x += p.drift;
+                if (p.y > h + 20) {
+                    p.y = -p.len;
+                    p.x = Math.random() * w;
+                }
+                if (p.x < -10) p.x = w + 10;
+                ctx2.strokeStyle = `rgba(160, 210, 255, ${p.a})`;
+                ctx2.lineWidth = p.w;
+                ctx2.lineCap = 'round';
+                ctx2.beginPath();
+                ctx2.moveTo(p.x, p.y);
+                ctx2.lineTo(p.x + p.drift * 3, p.y + p.len);
+                ctx2.stroke();
+            }
+            if (kind === 'thunder') {
+                flashTimer--;
+                if (flashTimer <= 0 && Math.random() < 0.008) {
+                    flashTimer = 4 + Math.floor(Math.random() * 4);
+                    card.classList.add('wx-flash');
+                }
+                if (flashTimer === 1) card.classList.remove('wx-flash');
+                if (flashTimer > 0) {
+                    ctx2.fillStyle = `rgba(255,255,255,${0.06 + flashTimer * 0.03})`;
+                    ctx2.fillRect(0, 0, w, h);
+                }
+            }
+        } else if (kind === 'snow') {
+            for (const p of parts) {
+                p.wobble += p.wobbleSp;
+                p.y += p.speed;
+                p.x += Math.sin(p.wobble) * 0.6;
+                if (p.y > h + 10) {
+                    p.y = -5;
+                    p.x = Math.random() * w;
+                }
+                ctx2.fillStyle = `rgba(240, 248, 255, ${p.a})`;
+                ctx2.beginPath();
+                ctx2.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx2.fill();
+            }
+        } else if (kind === 'sunny') {
+            // 右上角柔和光晕
+            const gx = w * 0.82, gy = h * 0.18;
+            const grd = ctx2.createRadialGradient(gx, gy, 4, gx, gy, Math.max(w, h) * 0.35);
+            grd.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
+            grd.addColorStop(0.45, 'rgba(251, 191, 36, 0.08)');
+            grd.addColorStop(1, 'rgba(251, 191, 36, 0)');
+            ctx2.fillStyle = grd;
+            ctx2.fillRect(0, 0, w, h);
+            for (const p of parts) {
+                p.pulse += p.sp;
+                p.x += p.vx;
+                p.y += p.vy;
+                if (p.x < 0 || p.x > w) p.vx *= -1;
+                if (p.y < 0 || p.y > h) p.vy *= -1;
+                const a = p.a * (0.6 + 0.4 * Math.sin(p.pulse));
+                ctx2.fillStyle = `rgba(253, 224, 71, ${a})`;
+                ctx2.beginPath();
+                ctx2.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx2.fill();
+            }
+        } else if (kind === 'cloudy') {
+            for (const p of parts) {
+                p.x += p.vx;
+                if (p.x - p.rx > w) p.x = -p.rx;
+                ctx2.fillStyle = `rgba(203, 213, 225, ${p.a})`;
+                ctx2.beginPath();
+                ctx2.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+                ctx2.fill();
+                ctx2.beginPath();
+                ctx2.ellipse(p.x + p.rx * 0.35, p.y + 6, p.rx * 0.7, p.ry * 0.85, 0, 0, Math.PI * 2);
+                ctx2.fill();
+            }
+        } else if (kind === 'fog') {
+            for (const p of parts) {
+                p.phase += 0.008;
+                p.x += p.vx;
+                if (p.x - p.rx > w) p.x = -p.rx;
+                const a = p.a * (0.75 + 0.25 * Math.sin(p.phase));
+                ctx2.fillStyle = `rgba(226, 232, 240, ${a})`;
+                ctx2.beginPath();
+                ctx2.ellipse(p.x, p.y + Math.sin(p.phase) * 6, p.rx, p.ry, 0, 0, Math.PI * 2);
+                ctx2.fill();
+            }
+        } else if (kind === 'dust') {
+            for (const p of parts) {
+                p.x += p.vx;
+                p.y += p.vy;
+                if (p.x > w + 10) {
+                    p.x = -5;
+                    p.y = Math.random() * h;
+                }
+                ctx2.fillStyle = `rgba(217, 119, 6, ${p.a})`;
+                ctx2.beginPath();
+                ctx2.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx2.fill();
+            }
+        } else {
+            for (const p of parts) {
+                p.pulse += 0.025;
+                p.x += p.vx;
+                p.y += p.vy;
+                if (p.x < 0 || p.x > w) p.vx *= -1;
+                if (p.y < 0 || p.y > h) p.vy *= -1;
+                ctx2.fillStyle = `rgba(129, 140, 248, ${p.a * (0.5 + 0.5 * Math.sin(p.pulse))})`;
+                ctx2.beginPath();
+                ctx2.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx2.fill();
+            }
+        }
+
+        _heroWxRaf = requestAnimationFrame(draw);
+    };
+    _heroWxRaf = requestAnimationFrame(draw);
+}
+
 // ═══ Markdown parser ═══
 function md(text) {
     if (!text) return '';
@@ -2149,6 +3019,325 @@ let currentAbortController = null;
 let lastUserQuery = '';
 let _allSessionsCache = [];
 let _sessionSearchQuery = '';
+let _authTab = 'login';
+let _authUser = { username: null, is_anonymous: true };
+
+/** 统一带 Cookie，保证多用户隔离 */
+function apiFetch(url, options = {}) {
+    const opts = { credentials: 'same-origin', ...options };
+    if (opts.headers) {
+        opts.headers = { ...opts.headers };
+    }
+    return fetch(url, opts);
+}
+
+async function refreshAuthUI() {
+    try {
+        const res = await apiFetch('/api/auth/me');
+        const data = await res.json();
+        _authUser = data;
+        const wrap = document.getElementById('authUserWrap');
+        const btn = document.getElementById('btnAuth');
+        const nameEl = document.getElementById('authName');
+        if (data.is_anonymous || !data.username) {
+            if (wrap) wrap.style.display = 'none';
+            btn.style.display = '';
+            btn.textContent = '登录';
+            btn.dataset.mode = 'login';
+            setHeaderAvatar('', data.username || '访');
+        } else {
+            if (wrap) wrap.style.display = 'flex';
+            btn.style.display = 'none';
+            nameEl.textContent = data.username;
+            setHeaderAvatar(data.avatar_url, data.name || data.username);
+        }
+    } catch (e) { /* ignore */ }
+}
+
+function setHeaderAvatar(url, label) {
+    const box = document.getElementById('authAvatar');
+    if (!box) return;
+    const letter = (label || '?').trim().charAt(0).toUpperCase() || '?';
+    if (url) {
+        box.innerHTML = `<img src="${url}" alt="">`;
+    } else {
+        box.innerHTML = `<span id="authAvatarLetter">${letter}</span>`;
+    }
+}
+
+function setProfileAvatar(url, label) {
+    const box = document.getElementById('profileAvatarLg');
+    if (!box) return;
+    const letter = (label || '?').trim().charAt(0).toUpperCase() || '?';
+    if (url) {
+        box.innerHTML = `<img src="${url}" alt="">`;
+    } else {
+        box.innerHTML = `<span id="profileAvatarLetter">${letter}</span>`;
+    }
+}
+
+function openAuthModal(tab) {
+    _authTab = tab || 'login';
+    const modal = document.getElementById('authModal');
+    modal.classList.add('open');
+    document.getElementById('authErr').textContent = '';
+    document.getElementById('authUser').value = '';
+    document.getElementById('authPass').value = '';
+    const passNew = document.getElementById('authPassNew');
+    if (passNew) passNew.value = '';
+
+    modal.querySelectorAll('.auth-tabs button').forEach(b => {
+        b.style.display = '';
+        b.classList.toggle('active', b.dataset.tab === _authTab);
+    });
+    document.getElementById('authUserLabel').style.display = '';
+    document.getElementById('authUser').style.display = '';
+    document.getElementById('authPassLabel').textContent = '密码';
+    document.getElementById('authPassExtra').style.display = 'none';
+    document.getElementById('authTitle').textContent = _authTab === 'login' ? '登录账号' : '注册账号';
+    document.getElementById('authHint').textContent = _authTab === 'login'
+        ? '登录后换设备也能找回会话与记忆'
+        : '在当前访客数据上绑定用户名密码';
+    document.getElementById('authSubmit').textContent = _authTab === 'login' ? '登录' : '注册';
+    document.getElementById('authPass').autocomplete =
+        _authTab === 'login' ? 'current-password' : 'new-password';
+}
+
+function closeAuthModal() {
+    document.getElementById('authModal').classList.remove('open');
+}
+
+async function openProfileModal() {
+    const modal = document.getElementById('profileModal');
+    const err = document.getElementById('profileErr');
+    err.style.color = '';
+    err.textContent = '';
+    document.getElementById('pfOldPass').value = '';
+    document.getElementById('pfNewPass').value = '';
+    modal.classList.add('open');
+    try {
+        const res = await apiFetch('/api/auth/profile');
+        const raw = await res.text();
+        let p = {};
+        try { p = raw ? JSON.parse(raw) : {}; } catch (_) {
+            err.textContent = res.status === 404
+                ? '后端未加载资料接口，请重启 weather_server.py'
+                : `加载失败(${res.status})`;
+            return;
+        }
+        if (!res.ok) {
+            err.textContent = p.error || `加载失败(${res.status})`;
+            return;
+        }
+        document.getElementById('pfUsername').textContent = p.username || '—';
+        document.getElementById('pfName').textContent = p.name || '—';
+        document.getElementById('pfHome').textContent = p.home_city || '—';
+        document.getElementById('pfClothing').textContent = p.clothing_label || '—';
+        document.getElementById('pfFavs').textContent =
+            (p.favorite_cities && p.favorite_cities.length) ? p.favorite_cities.slice(0, 8).join('、') : '—';
+        document.getElementById('pfNotes').textContent = p.personality_notes || '—';
+        setProfileAvatar(p.avatar_url, p.name || p.username);
+    } catch (e) {
+        console.warn('profile load', e);
+        err.textContent = '无法连接服务器';
+    }
+}
+
+function closeProfileModal() {
+    document.getElementById('profileModal').classList.remove('open');
+}
+
+async function doLogout() {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    await refreshAuthUI();
+    currentSessionId = null;
+    chatMessages.querySelectorAll('.message').forEach(el => el.remove());
+    await loadSessionList();
+    await createNewSession();
+}
+
+async function submitAuth() {
+    const errEl = document.getElementById('authErr');
+    errEl.textContent = '';
+
+    const username = document.getElementById('authUser').value.trim();
+    const password = document.getElementById('authPass').value;
+    if (!username || !password) {
+        errEl.textContent = '请输入用户名和密码';
+        return;
+    }
+    const url = _authTab === 'login' ? '/api/auth/login' : '/api/auth/register';
+    const payload = { username, password };
+    if (_authTab === 'login' && _authUser && _authUser.is_anonymous && _authUser.guest_has_data) {
+        payload.merge = confirm(
+            '当前访客有会话或记忆。\n\n确定 = 合并到该账号\n取消 = 丢弃访客数据'
+        );
+    }
+    try {
+        const res = await apiFetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        let data = {};
+        const raw = await res.text();
+        try { data = raw ? JSON.parse(raw) : {}; } catch (_) {
+            errEl.textContent = res.status === 404
+                ? '后端未加载登录接口，请重启 weather_server.py'
+                : `服务异常(${res.status})，请重启后端后重试`;
+            return;
+        }
+        if (!res.ok) {
+            errEl.textContent = data.error || '失败';
+            return;
+        }
+        closeAuthModal();
+        try {
+            await refreshAuthUI();
+            currentSessionId = null;
+            chatMessages.querySelectorAll('.message').forEach(el => el.remove());
+            await loadSessionList();
+            const sessions = _allSessionsCache || [];
+            if (sessions.length) {
+                await switchSession(sessions[0].id);
+            } else {
+                await createNewSession();
+            }
+        } catch (e) {
+            console.warn('登录后刷新会话失败:', e);
+            await createNewSession();
+        }
+    } catch (e) {
+        console.warn('auth error', e);
+        errEl.textContent = '无法连接服务器，请确认后端已启动';
+    }
+}
+
+document.getElementById('btnAuth')?.addEventListener('click', () => openAuthModal('login'));
+document.getElementById('authCancel')?.addEventListener('click', closeAuthModal);
+document.getElementById('authSubmit')?.addEventListener('click', submitAuth);
+document.getElementById('authModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'authModal') closeAuthModal();
+});
+document.querySelectorAll('#authModal .auth-tabs button').forEach(b => {
+    b.addEventListener('click', () => openAuthModal(b.dataset.tab));
+});
+
+document.getElementById('menuProfile')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openProfileModal();
+});
+document.getElementById('menuLogout')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    doLogout();
+});
+document.getElementById('profileClose')?.addEventListener('click', closeProfileModal);
+document.getElementById('profileModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'profileModal') closeProfileModal();
+});
+document.getElementById('profileSavePass')?.addEventListener('click', async () => {
+    const err = document.getElementById('profileErr');
+    err.textContent = '';
+    const old_password = document.getElementById('pfOldPass').value;
+    const new_password = document.getElementById('pfNewPass').value;
+    if (!old_password || !new_password) {
+        err.textContent = '请填写原密码和新密码';
+        return;
+    }
+    const res = await apiFetch('/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old_password, new_password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        err.textContent = data.error || '修改失败';
+        return;
+    }
+    document.getElementById('pfOldPass').value = '';
+    document.getElementById('pfNewPass').value = '';
+    err.style.color = '#34d399';
+    err.textContent = '密码已修改';
+    setTimeout(() => { err.style.color = ''; err.textContent = ''; }, 2000);
+});
+document.getElementById('avatarFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const err = document.getElementById('profileErr');
+    err.style.color = '';
+    err.textContent = '';
+    if (!_authUser || _authUser.is_anonymous) {
+        err.textContent = '请先登录后再上传头像';
+        return;
+    }
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+        const res = await apiFetch('/api/auth/avatar', { method: 'POST', body: fd });
+        const raw = await res.text();
+        let data = {};
+        try { data = raw ? JSON.parse(raw) : {}; } catch (_) {
+            err.textContent = res.status === 404
+                ? '后端未加载头像接口，请重启 weather_server.py'
+                : `上传失败(${res.status})`;
+            return;
+        }
+        if (!res.ok) {
+            err.textContent = data.error || '上传失败';
+            return;
+        }
+        setProfileAvatar(data.avatar_url, _authUser?.username);
+        setHeaderAvatar(data.avatar_url, _authUser?.name || _authUser?.username);
+        _authUser.avatar_url = data.avatar_url;
+        err.style.color = '#34d399';
+        err.textContent = '头像已更新';
+        setTimeout(() => { err.style.color = ''; err.textContent = ''; }, 2000);
+    } catch (ex) {
+        console.warn('avatar upload', ex);
+        err.textContent = '上传失败：网络异常';
+    }
+});
+document.getElementById('btnRemoveAvatar')?.addEventListener('click', async () => {
+    const err = document.getElementById('profileErr');
+    const res = await apiFetch('/api/auth/avatar', { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        err.textContent = data.error || '移除失败';
+        return;
+    }
+    setProfileAvatar('', _authUser?.username);
+    setHeaderAvatar('', _authUser?.username);
+    _authUser.avatar_url = '';
+});
+
+// 悬停/触屏：延迟收起，方便点到菜单
+(() => {
+    const wrap = document.getElementById('authUserWrap');
+    if (!wrap) return;
+    let hideTimer = null;
+    const show = () => {
+        clearTimeout(hideTimer);
+        wrap.classList.add('open');
+    };
+    const hideSoon = () => {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => wrap.classList.remove('open'), 450);
+    };
+    wrap.addEventListener('mouseenter', show);
+    wrap.addEventListener('mouseleave', hideSoon);
+    wrap.addEventListener('click', (e) => {
+        if (e.target.closest('.auth-hover-menu')) return;
+        clearTimeout(hideTimer);
+        wrap.classList.toggle('open');
+    });
+    document.addEventListener('click', (e) => {
+        if (!wrap.contains(e.target)) {
+            clearTimeout(hideTimer);
+            wrap.classList.remove('open');
+        }
+    });
+})();
 
 // ═══ 置顶会话（localStorage） ═══
 function getPinnedIds() {
@@ -2306,7 +3495,7 @@ function loadSessionListDOM(sessions) {
 
 async function loadSessionList() {
     try {
-        const res = await fetch('/api/sessions');
+        const res = await apiFetch('/api/sessions');
         const data = await res.json();
         loadSessionListDOM(data.sessions || []);
     } catch(e) { console.warn('加载会话列表失败:', e); }
@@ -2316,7 +3505,7 @@ async function createNewSession() {
     try {
         // 定位是全局记忆，新会话不应清除
         resetDashboard();
-        const res = await fetch('/api/sessions/new', { method: 'POST' });
+        const res = await apiFetch('/api/sessions/new', { method: 'POST' });
         const data = await res.json();
         currentSessionId = data.session_id;
         chatMessages.innerHTML = '';
@@ -2341,6 +3530,7 @@ function resetDashboard() {
     document.getElementById('mapContainer').style.display = 'none';
     emptyState.style.display = 'flex';
     dashboardContent.style.display = 'none';
+    stopHeroWeatherFx();
     dashboardContent.innerHTML = '';
 }
 
@@ -2350,7 +3540,7 @@ let _switchingSession = false;  // 防止并发切换
 function fetchWithTimeout(url, options = {}, timeout = 8000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
-    return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+    return apiFetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
 
 async function switchSession(sessionId) {
@@ -2379,6 +3569,7 @@ async function switchSession(sessionId) {
             addWelcomeMessage();
             emptyState.style.display = 'flex';
             dashboardContent.style.display = 'none';
+            stopHeroWeatherFx();
             dashboardContent.innerHTML = '';
         } else {
             const frag = document.createDocumentFragment();
@@ -2424,6 +3615,7 @@ async function switchSession(sessionId) {
             } else {
                 emptyState.style.display = 'flex';
                 dashboardContent.style.display = 'none';
+                stopHeroWeatherFx();
                 dashboardContent.innerHTML = '';
             }
         }
@@ -2441,7 +3633,7 @@ async function deleteSession(sessionId) {
         currentSessionId = null;
         await createNewSession();
     }
-    fetch(`/api/sessions/${sessionId}`, { method: 'DELETE' }).catch(()=>{});
+    apiFetch(`/api/sessions/${sessionId}`, { method: 'DELETE' }).catch(()=>{});
 }
 
 async function renameSessionPrompt(sessionId, currentTitle) {
@@ -2450,7 +3642,7 @@ async function renameSessionPrompt(sessionId, currentTitle) {
     // 直接更新 DOM
     const el = sessionList.querySelector(`[data-id="${sessionId}"] .session-title`);
     if (el) el.textContent = newTitle;
-    fetch(`/api/sessions/${sessionId}/rename`, {
+    apiFetch(`/api/sessions/${sessionId}/rename`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: newTitle })
@@ -2717,7 +3909,7 @@ async function sendMessage(text) {
     }
 
     try {
-        const res = await fetch('/api/chat', {
+        const res = await apiFetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: text, session_id: currentSessionId }),
@@ -3089,7 +4281,7 @@ async function _collectExportData() {
     let session = null;
     try {
         if (currentSessionId) {
-            const res = await fetch(`/api/sessions/${currentSessionId}`);
+            const res = await apiFetch(`/api/sessions/${currentSessionId}`);
             const data = await res.json();
             if (data && data.session) session = data.session;
         }
@@ -3346,12 +4538,6 @@ function addCurrentLocationMarker(pos) {
     amap.add(locationMarker);
 }
 
-function readdLocationMarker() {
-    if (amap && savedLocationPos) {
-        addCurrentLocationMarker(savedLocationPos);
-    }
-}
-
 function clearPoiMarkers() {
     markers.forEach(m => amap && amap.remove(m));
     markers = [];
@@ -3427,7 +4613,7 @@ function prefetchRealtimeLocation() {
                         const addr = data.regeocode.formatted_address || '';
                         if (addr) {
                             _lastRealtimeAddr = addr;
-                            fetch('/api/save-location', {
+                            apiFetch('/api/save-location', {
                                 method: 'POST',
                                 headers: {'Content-Type': 'application/json'},
                                 body: JSON.stringify({ address: addr })
@@ -3480,7 +4666,7 @@ function checkAndTriggerLocation(toolCalls) {
                     if (data.status === '1' && data.regeocode) {
                         const addr = data.regeocode.formatted_address || '';
                         if (addr) {
-                            fetch('/api/save-location', {
+                            apiFetch('/api/save-location', {
                                 method: 'POST',
                                 headers: {'Content-Type': 'application/json'},
                                 body: JSON.stringify({ address: addr })
@@ -3553,8 +4739,11 @@ function updateDashboard(toolCalls) {
         if (tc.name === 'get_weather') {
             const weatherIcon = WEATHER_ICONS[r.weather] || '🌤️';
             updateParticlesForWeather(r.weather);
+            const wxClass = classifyHeroWeather(r.weather);
             html += `
-            <div class="hero-weather fade-in">
+            <div class="hero-weather fade-in ${wxClass}" data-weather="${(r.weather || '').replace(/"/g, '')}">
+                <canvas class="hero-wx-canvas" aria-hidden="true"></canvas>
+                <div class="hero-wx-tint"></div>
                 <div class="hero-top">
                     <div>
                         <div class="hero-city">${r.city} <span class="city-badge">${r.country || ''}</span></div>
@@ -3566,22 +4755,22 @@ function updateDashboard(toolCalls) {
                     <div class="hero-temp">${r.temperature.replace('°C','')}°</div>
                 </div>
                 <div class="hero-details">
-                    <div class="hero-detail fade-in stagger-1">
+                    <div class="hero-detail hd-feels fade-in stagger-1">
                         <span class="detail-icon">🌡️</span>
                         <div class="detail-label">FEELS LIKE</div>
                         <div class="detail-value">${r.feels_like}</div>
                     </div>
-                    <div class="hero-detail fade-in stagger-2">
+                    <div class="hero-detail hd-humidity fade-in stagger-2">
                         <span class="detail-icon">💧</span>
                         <div class="detail-label">HUMIDITY</div>
                         <div class="detail-value">${r.humidity}</div>
                     </div>
-                    <div class="hero-detail fade-in stagger-3">
+                    <div class="hero-detail hd-wind fade-in stagger-3">
                         <span class="detail-icon">💨</span>
                         <div class="detail-label">WIND</div>
                         <div class="detail-value">${r.wind_scale}</div>
                     </div>
-                    <div class="hero-detail fade-in stagger-4">
+                    <div class="hero-detail hd-dir fade-in stagger-4">
                         <span class="detail-icon">🧭</span>
                         <div class="detail-label">DIRECTION</div>
                         <div class="detail-value">${r.wind_direction}</div>
@@ -3794,21 +4983,25 @@ function updateDashboard(toolCalls) {
     }
 
     if (html) {
+        stopHeroWeatherFx();
         dashboardContent.innerHTML = html;
         bindFavoriteButtons(dashboardContent);
         renderFavoritesSection();
         requestAnimationFrame(() => {
+            mountHeroWeatherFx();
             _forceMapResize();
             setTimeout(_forceMapResize, 200);
         });
     } else if (!dashboardContent.innerHTML.trim()) {
         // 本次没有可渲染的卡片且之前也是空的：回退到空状态，避免一整片空白
+        stopHeroWeatherFx();
         dashboardContent.style.display = 'none';
         emptyState.style.display = 'flex';
         renderFavoritesSection();
     }
     } catch(e) {
         console.error('[Dashboard] 错误:', e);
+        stopHeroWeatherFx();
         dashboardContent.innerHTML = '<div style="padding:20px;color:var(--text-muted);text-align:center;">仪表盘加载失败</div>';
         dashboardContent.style.display = 'block';
     }
@@ -3936,9 +5129,9 @@ chatInput.addEventListener('input', () => {
 btnClear.addEventListener('click', async () => {
     resetDashboard();
     if (currentSessionId) {
-        await fetch(`/api/sessions/${currentSessionId}`, { method: 'DELETE' }).catch(()=>{});
+        await apiFetch(`/api/sessions/${currentSessionId}`, { method: 'DELETE' }).catch(()=>{});
     }
-    const res = await fetch('/api/sessions/new', { method: 'POST' });
+    const res = await apiFetch('/api/sessions/new', { method: 'POST' });
     const data = await res.json();
     currentSessionId = data.session_id;
     chatMessages.innerHTML = '';
@@ -4017,8 +5210,8 @@ async function openMemoryModal() {
     if (!memoryModal) return;
     try {
         const [profRes, factsRes] = await Promise.all([
-            fetch('/api/memory/profile'),
-            fetch('/api/memory/facts')
+            apiFetch('/api/memory/profile'),
+            apiFetch('/api/memory/facts')
         ]);
         const profile = await profRes.json();
         const factsData = await factsRes.json();
@@ -4043,7 +5236,7 @@ async function openMemoryModal() {
             list.querySelectorAll('[data-del]').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     if (!confirm('删除这条记忆？')) return;
-                    const res = await fetch(`/api/memory/facts/${btn.dataset.del}`, { method: 'DELETE' });
+                    const res = await apiFetch(`/api/memory/facts/${btn.dataset.del}`, { method: 'DELETE' });
                     if (res.ok) btn.closest('.mem-fact').remove();
                     else alert('删除失败');
                 });
@@ -4066,7 +5259,7 @@ document.getElementById('memSave')?.addEventListener('click', async () => {
         clothing_preference: document.getElementById('memClothing').value,
         personality_notes: document.getElementById('memNotes').value.trim()
     };
-    const res = await fetch('/api/memory/profile', {
+    const res = await apiFetch('/api/memory/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -4086,7 +5279,7 @@ document.getElementById('memSave')?.addEventListener('click', async () => {
     let lastV = null;
     setInterval(async () => {
         try {
-            const r = await fetch('/api/dev/page-version');
+            const r = await apiFetch('/api/dev/page-version');
             const d = await r.json();
             if (lastV === null) { lastV = d.v; return; }
             if (d.v !== lastV) location.reload();
@@ -4163,7 +5356,7 @@ if (navigator.geolocation) {
                     if (data.status === '1' && data.regeocode) {
                         const addr = data.regeocode.formatted_address || '';
                         if (addr) {
-                            fetch('/api/save-location', {
+                            apiFetch('/api/save-location', {
                                 method: 'POST',
                                 headers: {'Content-Type': 'application/json'},
                                 body: JSON.stringify({ address: addr })
@@ -4180,7 +5373,8 @@ if (navigator.geolocation) {
 // ═══ 初始化 ═══
 (function init() {
     addWelcomeMessage();
-    fetch('/api/sessions').then(r => r.json()).then(data => {
+    refreshAuthUI();
+    apiFetch('/api/sessions').then(r => r.json()).then(data => {
         const sessions = data.sessions || [];
         loadSessionListDOM(sessions);
         // 找已有的空白会话复用，没有则新建
@@ -4190,7 +5384,7 @@ if (navigator.geolocation) {
             const el = sessionList.querySelector(`[data-id="${emptySession.id}"]`);
             if (el) el.classList.add('active');
         } else {
-            return fetch('/api/sessions/new', { method: 'POST' }).then(r => r.json()).then(data => {
+            return apiFetch('/api/sessions/new', { method: 'POST' }).then(r => r.json()).then(data => {
                 currentSessionId = data.session_id;
                 const item = _buildSessionItem({ id: data.session_id, title: '新对话', msg_count: 0 });
                 item.classList.add('active');

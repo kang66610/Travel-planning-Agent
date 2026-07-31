@@ -15,17 +15,18 @@
 - 💰 **预算估算** — 根据行程天数自动计算费用
 - 📥 **攻略导出** — 一键导出 Markdown 格式攻略
 - 🌙 **亮暗主题** — 一键切换，星空/阳光氛围动效
-- 💾 **多会话管理** — 持久化存储，自动命名，历史回溯
-- 🔌 **MCP 工具服务** — 11 个出行工具可挂载到 Cursor / Claude Desktop 复用
-- 📊 **评估体系** — golden set 回归 + LLM judge，改 prompt 不再靠感觉
+- 💾 **多会话管理** — SQLite 持久化，自动命名，历史回溯
+- 👥 **多用户隔离** — 匿名 Cookie + 注册登录；登录可合并访客数据；用户名大小写不敏感唯一；支持改密
+- 🔌 **MCP 工具服务** — 出行工具可挂载到 Cursor / Claude Desktop；独立系统用户上下文
+- 📊 **评估体系** — golden set 回归 + LLM judge；独立 eval 系统用户，不污染真人记忆
 
 ## 🛠️ 技术栈
 
 | 模块 | 技术 |
 |------|------|
-| 后端 | Python / Flask / LangChain (LangGraph) |
+| 后端 | Python / Flask / LangChain (LangGraph) / SQLite |
 | AI | DeepSeek 兼容接口 (mimo-v2.5) |
-| RAG | sentence-transformers / FAISS（索引跨重启持久化） |
+| RAG | sentence-transformers / FAISS（按用户持久化） |
 | 天气 | 和风天气 API / AQICN |
 | 地图 | 高德地图 API (Web + JSAPI) |
 | 前端 | 原生 HTML/CSS/JS / Canvas |

@@ -32,10 +32,16 @@ if sys.platform == "win32":
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
+import db as user_db
 import weather_server as ws
 
 GOLDEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_golden.json")
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_results")
+
+# 评估使用独立系统用户，避免污染真实用户记忆，并让定位/记忆类工具有上下文
+user_db.init_db()
+_EVAL_UID = user_db.ensure_system_user("eval")
+ws.bind_user_context(_EVAL_UID)
 
 JUDGE_PROMPT = """你是一个严格的评估者。根据评估标准给 Agent 的回答打分（1-5 整数）。
 
@@ -58,6 +64,7 @@ def run_case(case: dict, use_judge: bool) -> dict:
     """运行单条评估用例"""
     query = case["query"]
     started = time.time()
+    ws.bind_user_context(_EVAL_UID)
 
     messages = [SystemMessage(content=ws.SYSTEM_PROMPT), HumanMessage(content=query)]
     config = {"recursion_limit": (ws.MAX_ITERATIONS * 2) + 2}
