@@ -25,8 +25,8 @@ os.environ.setdefault("TRAVEL_AGENT_LITE", "1")
 
 from mcp.server.fastmcp import FastMCP
 
-import db as user_db
-import weather_server as ws
+from backend import db as user_db
+import backend.runtime as ws
 
 # MCP 工具跑在独立进程，绑定稳定系统用户，避免读写落到随机访客
 user_db.init_db()
@@ -37,7 +37,7 @@ mcp = FastMCP("小九出行工具箱")
 
 
 def _call(tool, **kwargs):
-    """调用 weather_server 中的 LangChain 工具并原样返回 JSON 字符串"""
+    """调用 backend.runtime 中的 LangChain 工具并原样返回 JSON 字符串"""
     ws.bind_user_context(_MCP_UID)
     return tool.invoke(kwargs)
 

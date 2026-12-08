@@ -21,21 +21,32 @@ from datetime import datetime
 import requests
 from dotenv import load_dotenv
 
-import memory_rag
+load_dotenv()
+
+
+def _env(key: str) -> str:
+    if key not in os.environ:
+        raise RuntimeError(f"缺少环境变量 {key}，请在 .env 中配置")
+    val = os.environ[key].strip()
+    if not val:
+        raise RuntimeError(f"环境变量 {key} 不能为空，请在 .env 中配置")
+    return val
+
+
+from backend import memory_rag
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MEMORY_JSON = os.path.join(BASE_DIR, "agent_memory.json")
 BACKUP_JSON = os.path.join(BASE_DIR, "agent_memory.backup.json")
 
-load_dotenv()
-QWEATHER_API_KEY = os.environ.get("QWEATHER_API_KEY", "")
-QWEATHER_HOST = os.environ.get("QWEATHER_HOST", "n63tehkbee.re.qweatherapi.com")
+QWEATHER_API_KEY = _env("QWEATHER_API_KEY")
+QWEATHER_HOST = _env("QWEATHER_HOST")
 
 DUP_THRESHOLD = 0.85
 DRY_RUN = "--dry-run" in sys.argv
 
 
-# 与 weather_server._is_noise_fact 保持一致的噪声规则（脚本独立可跑，不依赖 Flask 启动）
+# 与 backend.runtime._is_noise_fact 保持一致的噪声规则（脚本独立可跑，不依赖 Flask 启动）
 _NOISE_PATTERNS = [
     r"(询问|查询|问过|查了|查询过|关注过).{0,24}(天气|空气|预报|景点)",
     r"(当前|现在).{0,8}(天气|时间|日期|气温|位置)",
@@ -188,7 +199,7 @@ def rebuild_profile_from_facts(memory: dict):
 
 
 def main():
-    import db as user_db
+    from backend import db as user_db
 
     user_id = None
     for a in sys.argv[1:]:

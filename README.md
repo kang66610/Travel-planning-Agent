@@ -4,31 +4,31 @@
 
 ## ✨ 核心特性
 
-- 🤖 **Agent 架构** — LangChain/LangGraph ReAct 循环，15 个工具动态调度，按查询复杂度自动调整迭代上限
-- 🧠 **RAG 记忆** — text2vec + FAISS 向量检索，语义去重防污染，跨对话记住用户偏好
+- 🤖 **Agent 架构** — LangChain/LangGraph ReAct 循环，多工具动态调度，按查询复杂度自动调整迭代上限
+- 🧠 **RAG 记忆** — text2vec + FAISS 向量检索，语义去重，按用户隔离；保存时合并快照避免并发丢写
 - 🌤️ **天气感知** — 实时天气 + 3日预报 + 空气质量 + 预警检查
-- 📍 **地图可视化** — 高德 API POI 标注 + 浏览器实时定位
-- 🍜 **美食景点** — 高德 POI 搜索，评分/价格/地址全展示
-- 🚗 **路线规划** — 城市名自动地理编码，驾车/公交/步行/骑行多种方式
-- 🎤 **语音输入** — Web Speech API，说完自动发送
+- 📍 **地图可视化** — 高德 JS API 标注 + 浏览器定位（逆地理走服务端代理）
+- 🍜 **美食景点** — 高德 POI 搜索，评分/价格/地址展示
+- 🚗 **路线规划** — 地理编码纠偏、最短游玩顺序、驾车/公交等
+- 🎤 **语音输入** — Web Speech API
 - 📈 **温度趋势图** — Canvas 双线温度曲线
-- 💰 **预算估算** — 根据行程天数自动计算费用
-- 📥 **攻略导出** — 一键导出 Markdown 格式攻略
-- 🌙 **亮暗主题** — 一键切换，星空/阳光氛围动效
-- 💾 **多会话管理** — SQLite 持久化，自动命名，历史回溯
-- 👥 **多用户隔离** — 匿名 Cookie + 注册登录；登录可合并访客数据；用户名大小写不敏感唯一；支持改密
-- 🔌 **MCP 工具服务** — 出行工具可挂载到 Cursor / Claude Desktop；独立系统用户上下文
-- 📊 **评估体系** — golden set 回归 + LLM judge；独立 eval 系统用户，不污染真人记忆
+- 💰 **预算估算** — 按天数/人数估算
+- 📥 **攻略导出** — Markdown / 微信文本等
+- 🌙 **亮暗主题** — 一键切换
+- 💾 **多会话管理** — SQLite 持久化，会话锁防并发覆盖
+- 👥 **多用户隔离** — 匿名 Cookie + 注册登录
+- 🔌 **MCP 工具服务** — 可挂载到 Cursor / Claude Desktop
+- 📊 **评估体系** — golden set + LLM judge
 
 ## 🛠️ 技术栈
 
 | 模块 | 技术 |
 |------|------|
 | 后端 | Python / Flask / LangChain (LangGraph) / SQLite |
-| AI | DeepSeek 兼容接口 (mimo-v2.5) |
+| AI | DeepSeek 兼容接口 |
 | RAG | sentence-transformers / FAISS（按用户持久化） |
 | 天气 | 和风天气 API / AQICN |
-| 地图 | 高德地图 API (Web + JSAPI) |
+| 地图 | 高德 Web 服务（服务端）+ JS API（前端，可回退同一 Key） |
 | 前端 | 原生 HTML/CSS/JS / Canvas |
 
 ## 🚀 快速开始
@@ -36,39 +36,45 @@
 ### 1. 安装依赖
 
 ```bash
-pip install flask openai requests sentence-transformers faiss-cpu python-dotenv \
-    langchain-openai langchain-community langgraph mcp
+pip install -r requirements.txt
 ```
 
 ### 2. 配置 API Key
 
 ```bash
 cp .env.example .env
-# 编辑 .env 填入你的 API Key
+# 编辑 .env
 ```
+
+主要配置项见 `.env.example`，常用：
+
+| 变量 | 用途 |
+|------|------|
+| `MODEL_NAME` / `DEEPSEEK_*` | 对话模型与 API |
+| `GAODE_API_KEY` / `GAODE_JS_KEY` | 高德 Web 服务 / 地图 JS（JS 可选，不配则回退 Web Key） |
+| `EMBEDDING_MODEL_NAME` | RAG 向量模型 |
+| `FLASK_HOST` / `FLASK_PORT` | 本地服务地址 |
+
+前端逆地理走 `/api/amap/regeo`，不直连高德 REST。
 
 ### 3. 启动服务
 
 ```bash
-python weather_server.py
+python main.py
 ```
 
 浏览器打开 http://localhost:5000
 
 ## 🧰 附属工具
 
-### 记忆库清洗（一次性/定期维护）
-
-旧版记忆可能混入垃圾城市、重复事实，运行清洗脚本：
+### 记忆库清洗
 
 ```bash
-python clean_memory.py --dry-run   # 先预览将做的改动
-python clean_memory.py             # 正式清洗（自动备份原文件）
+python clean_memory.py --dry-run
+python clean_memory.py
 ```
 
 ### MCP 工具服务
-
-把 11 个出行工具挂载到任意 MCP 客户端（以 Cursor 为例，`.cursor/mcp.json`）：
 
 ```json
 {
@@ -84,12 +90,10 @@ python clean_memory.py             # 正式清洗（自动备份原文件）
 ### 评估回归
 
 ```bash
-python eval.py --no-judge        # 快速模式：只验证工具选择
-python eval.py                   # 完整模式：工具选择 + LLM judge 质量打分
-python eval.py --category 天气   # 按分类跑
+python eval.py --no-judge
+python eval.py
+python eval.py --category 天气
 ```
-
-报告输出到 `eval_results/`。
 
 ## 📋 API Key 获取
 
@@ -98,23 +102,45 @@ python eval.py --category 天气   # 按分类跑
 | DeepSeek | AI 模型 | https://platform.deepseek.com/ |
 | 和风天气 | 天气数据 | https://dev.qweather.com/ |
 | AQICN | 空气质量 | https://aqicn.org/data-platform/token/ |
-| 高德地图 | 景点/美食/路线 | https://console.amap.com/ |
+| 高德地图 | 景点/美食/路线/地图 | https://console.amap.com/ |
 
 ## 📁 项目结构
 
 ```
-├── weather_server.py      # Flask 后端 + Agent 核心（15 工具 / SSE 流式 / 记忆系统）
-├── memory_rag.py          # RAG 向量检索引擎（混合检索 + 语义去重 + 索引备份恢复）
-├── mcp_server.py          # MCP Server：11 个工具暴露给任意 MCP 客户端
-├── eval.py                # 评估回归：golden set + LLM judge
-├── eval_golden.json       # 评估用例集
-├── clean_memory.py        # 记忆库清洗脚本（垃圾城市/语义去重）
-├── templates/
-│   └── index.html         # 前端页面
-├── .env.example           # API Key 模板
-├── .gitignore
+├── main.py                    # 启动入口（python main.py）
+├── backend/                   # 后端包
+│   ├── app.py / app_factory.py
+│   ├── config.py / context.py / llm.py / http_client.py
+│   ├── db.py / memory_rag.py
+│   ├── runtime.py             # 兼容门面（供 mcp/eval 导入）
+│   ├── tools/                 # 天气/地图/预算等真实工具模块
+│   ├── agent/                 # prompt / graph / SSE / runner
+│   ├── services/              # 记忆等业务服务
+│   └── routes/                # Flask 路由（auth/chat/amap/dev…）
+├── frontend/
+│   ├── templates/index.html
+│   └── static/
+│       ├── css/app.css
+│       └── js/                # core / auth / map / dashboard / chat / app
+├── mcp_server.py / eval.py / clean_memory.py
+├── data/                      # SQLite（运行时）
+├── .memory/                   # RAG 元数据目录
+├── .env.example
 └── README.md
 ```
+
+开发热刷新：`.env` 设 `ENABLE_HOT_RELOAD=1` 后，浏览器通过 SSE（`/api/dev/reload-stream`）在前端文件变更时自动刷新，不再轮询刷 access log。
+
+启动后浏览器打开 http://127.0.0.1:5000 ；静态资源路径为 `/static/...`。
+
+## 🔒 安全与一致性（摘要）
+
+- 逆地理走服务端代理；地图脚本可用 `GAODE_API_KEY` 或可选 `GAODE_JS_KEY`
+- `save_memory` 在用户锁内合并 DB 最新快照，禁止孤儿 DELETE 误删并发写入
+- `save_session` 持用户锁，拒绝用更短消息列表覆盖
+- 多轮历史把工具结果摘要注入 assistant，减少重复调工具
+- 流式输出仅在用户贴底时自动滚动；支持停止生成，断线后自动轮询会话补全回复
+- 「清空」需确认
 
 ## 📝 License
 

@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Optional
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根
 DATA_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DATA_DIR, "app.db")
 
@@ -667,10 +667,13 @@ def load_memory(user_id: str) -> dict:
     }
 
 
-def save_memory(user_id: str, memory: dict):
-    """整份记忆写回（画像 + 事实全量同步）。调用方应持有 get_user_lock。"""
+def save_memory(user_id: str, memory: dict, delete_fact_ids: set | None = None):
+    """写回画像 + upsert 事实。默认不删除「快照中没有」的事实（防并发丢写）；
+    仅删除 delete_fact_ids 中明确指定的 id。查询历史请用 append_query_history。
+    调用方应持有 get_user_lock。"""
     profile = memory.get("user_profile") or default_profile()
     facts = memory.get("facts") or []
+    delete_fact_ids = set(delete_fact_ids or memory.get("_deleted_fact_ids") or [])
     with get_conn() as conn:
         conn.execute(
             """
@@ -700,17 +703,19 @@ def save_memory(user_id: str, memory: dict):
         )
 
         existing = {
-            r["id"]: r
+            r["id"]
             for r in conn.execute(
                 "SELECT id FROM facts WHERE user_id = ?", (user_id,)
             ).fetchall()
         }
-        keep_ids = set()
         for f in facts:
             fid = f.get("id")
             content = f.get("content") or ""
             if not content:
                 continue
+            # 合并产生的临时键（new:xxx）视为新插入
+            if isinstance(fid, str) and str(fid).startswith("new:"):
+                fid = None
             payload = (
                 f.get("category") or "general",
                 f.get("importance") or "medium",
@@ -727,7 +732,6 @@ def save_memory(user_id: str, memory: dict):
                        WHERE id=? AND user_id=?""",
                     (*payload, fid, user_id),
                 )
-                keep_ids.add(fid)
             else:
                 cur = conn.execute(
                     """INSERT INTO facts
@@ -735,28 +739,42 @@ def save_memory(user_id: str, memory: dict):
                        VALUES (?,?,?,?,?,?,?,?)""",
                     (user_id, content, *payload[:6]),
                 )
-                new_id = cur.lastrowid
-                f["id"] = new_id
-                keep_ids.add(new_id)
+                f["id"] = cur.lastrowid
 
-        for old_id in existing:
-            if old_id not in keep_ids:
-                conn.execute("DELETE FROM facts WHERE id=? AND user_id=?", (old_id, user_id))
+        for old_id in delete_fact_ids:
+            try:
+                oid = int(old_id)
+            except (TypeError, ValueError):
+                continue
+            conn.execute("DELETE FROM facts WHERE id=? AND user_id=?", (oid, user_id))
 
-        # 查询历史：只追加最近差异（简化为截断后重写末 50）
-        qh = memory.get("query_history") or []
-        qh = qh[-50:]
-        conn.execute("DELETE FROM query_history WHERE user_id = ?", (user_id,))
-        for item in qh:
-            conn.execute(
-                "INSERT INTO query_history (user_id, query, cities, time) VALUES (?,?,?,?)",
-                (
-                    user_id,
-                    item.get("query") or "",
-                    json.dumps(item.get("cities") or [], ensure_ascii=False),
-                    item.get("time") or _now(),
-                ),
-            )
+        conn.commit()
+
+
+def append_query_history(user_id: str, item: dict, keep: int = 50):
+    """追加一条查询历史并裁剪，避免全表 DELETE 重写造成并发覆盖。"""
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO query_history (user_id, query, cities, time) VALUES (?,?,?,?)",
+            (
+                user_id,
+                (item or {}).get("query") or "",
+                json.dumps((item or {}).get("cities") or [], ensure_ascii=False),
+                (item or {}).get("time") or _now(),
+            ),
+        )
+        # 删除超出保留数量的旧记录
+        conn.execute(
+            """
+            DELETE FROM query_history
+            WHERE user_id = ?
+              AND id NOT IN (
+                SELECT id FROM query_history WHERE user_id = ?
+                ORDER BY id DESC LIMIT ?
+              )
+            """,
+            (user_id, user_id, keep),
+        )
         conn.commit()
 
 
@@ -831,36 +849,77 @@ def load_session(user_id: str, session_id: str) -> Optional[dict]:
     }
 
 
-def save_session(user_id: str, session: dict):
+def save_session(user_id: str, session: dict, force: bool = False):
+    """保存会话。持用户锁；拒绝用更短的消息列表覆盖（防流式并发丢消息）。
+    force=True 时允许缩短（清空等场景）。"""
     sid = session["id"]
-    with get_conn() as conn:
-        owned = conn.execute(
-            "SELECT id FROM sessions WHERE id = ? AND user_id = ?", (sid, user_id)
-        ).fetchone()
-        if not owned:
-            raise PermissionError("会话不属于当前用户")
-        now = _now()
-        session["updated"] = now
-        conn.execute(
-            "UPDATE sessions SET title=?, updated=? WHERE id=? AND user_id=?",
-            (session.get("title") or "新对话", now, sid, user_id),
-        )
-        conn.execute("DELETE FROM messages WHERE session_id = ?", (sid,))
-        for i, msg in enumerate(session.get("messages") or []):
-            tc = msg.get("tool_calls")
+    lock = get_user_lock(user_id)
+    with lock:
+        with get_conn() as conn:
+            owned = conn.execute(
+                "SELECT id FROM sessions WHERE id = ? AND user_id = ?", (sid, user_id)
+            ).fetchone()
+            if not owned:
+                raise PermissionError("会话不属于当前用户")
+            row = conn.execute(
+                "SELECT COUNT(*) AS c FROM messages WHERE session_id = ?", (sid,)
+            ).fetchone()
+            db_count = int(row["c"] if row else 0)
+            new_msgs = list(session.get("messages") or [])
+            if not force and db_count > 0 and len(new_msgs) < db_count:
+                # 过期快照：合并为「DB 已有 + 调用方多出来的尾部」
+                existing = conn.execute(
+                    "SELECT role, content, tool_calls, time FROM messages WHERE session_id = ? ORDER BY seq, id",
+                    (sid,),
+                ).fetchall()
+                merged = []
+                for m in existing:
+                    item = {"role": m["role"], "content": m["content"] or "", "time": m["time"]}
+                    if m["tool_calls"]:
+                        try:
+                            item["tool_calls"] = json.loads(m["tool_calls"])
+                        except json.JSONDecodeError:
+                            item["tool_calls"] = []
+                    merged.append(item)
+                # 追加调用方比 DB 更多的后缀（按内容+role 简单对齐）
+                if len(new_msgs) > len(merged):
+                    merged.extend(new_msgs[len(merged):])
+                elif new_msgs:
+                    # 同长度或更短：用新列表中最后几条更新尾部（例如补全 assistant）
+                    for i, msg in enumerate(new_msgs):
+                        if i < len(merged):
+                            if (msg.get("content") or "") and len(msg.get("content") or "") >= len(merged[i].get("content") or ""):
+                                merged[i] = msg
+                            elif msg.get("tool_calls") and not merged[i].get("tool_calls"):
+                                merged[i] = {**merged[i], **{k: v for k, v in msg.items() if v}}
+                        else:
+                            merged.append(msg)
+                new_msgs = merged
+                session["messages"] = new_msgs
+
+            now = _now()
+            session["updated"] = now
             conn.execute(
-                """INSERT INTO messages (session_id, role, content, tool_calls, time, seq)
-                   VALUES (?,?,?,?,?,?)""",
-                (
-                    sid,
-                    msg.get("role") or "user",
-                    msg.get("content") or "",
-                    json.dumps(tc, ensure_ascii=False) if tc else None,
-                    msg.get("time") or now,
-                    i,
-                ),
+                "UPDATE sessions SET title=?, updated=? WHERE id=? AND user_id=?",
+                (session.get("title") or "新对话", now, sid, user_id),
             )
-        conn.commit()
+            # 单事务内替换，避免先删后插窗口被并发读到空列表
+            conn.execute("DELETE FROM messages WHERE session_id = ?", (sid,))
+            for i, msg in enumerate(new_msgs):
+                tc = msg.get("tool_calls")
+                conn.execute(
+                    """INSERT INTO messages (session_id, role, content, tool_calls, time, seq)
+                       VALUES (?,?,?,?,?,?)""",
+                    (
+                        sid,
+                        msg.get("role") or "user",
+                        msg.get("content") or "",
+                        json.dumps(tc, ensure_ascii=False) if tc else None,
+                        msg.get("time") or now,
+                        i,
+                    ),
+                )
+            conn.commit()
 
 
 def list_sessions(user_id: str) -> list:

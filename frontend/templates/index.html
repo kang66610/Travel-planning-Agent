@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小九 · 个人出行规划助手</title>
+<script src="https://webapi.amap.com/maps?v=2.0&key={{ gaode_js_key }}"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300..700;1,9..40,300..700&family=JetBrains+Mono:wght@300;400&family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+<!-- Background Canvas -->
+<div class="aurora"></div>
+<div class="aurora aurora-2"></div>
+<canvas id="weatherCanvas"></canvas>
+<div class="grain"></div>
+
+<!-- Ambient Glow -->
+<div class="ambient-orb orb-1"></div>
+<div class="ambient-orb orb-2"></div>
+<div class="ambient-orb orb-3"></div>
+
+<!-- App -->
+<div class="app-container">
+
+    <!-- Header -->
+    <header class="header soft-divider-h divider-bottom">
+        <div class="header-brand">
+            <div class="brand-icon">玩</div>
+            <div class="brand-text">
+                <h1>小九 · 出行规划</h1>
+                <p>smart travel planner</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="auth-chip" id="authChip">
+                <div class="auth-user-wrap" id="authUserWrap" style="display:none;" title="账号菜单">
+                    <div class="auth-avatar" id="authAvatar"><span id="authAvatarLetter">?</span></div>
+                    <span class="auth-name" id="authName">用户</span>
+                    <div class="auth-hover-menu" id="authHoverMenu">
+                        <button type="button" id="menuProfile">个人信息</button>
+                        <button type="button" id="menuLogout">退出登录</button>
+                    </div>
+                </div>
+                <button type="button" id="btnAuth">登录</button>
+            </div>
+            <button class="header-icon-btn" id="btnMemory" title="天机记忆库">🧠</button>
+            <button class="theme-toggle" id="themeToggle" title="切换主题">🌙</button>
+            <div class="header-time">
+                <div class="time-display" id="clockDisplay">--:--:--</div>
+                <div class="date-display" id="dateDisplay">----年--月--日</div>
+            </div>
+        </div>
+    </header>
+
+    <div class="auth-modal-backdrop" id="authModal">
+        <div class="auth-modal" role="dialog" aria-labelledby="authTitle">
+            <div class="auth-tabs">
+                <button type="button" class="active" data-tab="login">登录</button>
+                <button type="button" data-tab="register">注册</button>
+            </div>
+            <h3 id="authTitle">登录账号</h3>
+            <p id="authHint">登录后换设备也能找回会话与记忆</p>
+            <label for="authUser" id="authUserLabel">用户名</label>
+            <input id="authUser" autocomplete="username" maxlength="32">
+            <label for="authPass" id="authPassLabel">密码</label>
+            <input id="authPass" type="password" autocomplete="current-password" maxlength="64">
+            <div id="authPassExtra" style="display:none;">
+                <label for="authPassNew">新密码</label>
+                <input id="authPassNew" type="password" autocomplete="new-password" maxlength="64">
+            </div>
+            <div class="auth-err" id="authErr"></div>
+            <div class="auth-actions">
+                <button type="button" class="btn-auth-ghost" id="authCancel">取消</button>
+                <button type="button" class="btn-auth-primary" id="authSubmit">登录</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="auth-modal-backdrop" id="profileModal">
+        <div class="auth-modal profile-modal" role="dialog" aria-labelledby="profileTitle">
+            <h3 id="profileTitle">个人信息</h3>
+            <p>查看资料、更换头像与修改密码</p>
+            <div class="profile-head">
+                <div class="profile-avatar-lg" id="profileAvatarLg"><span id="profileAvatarLetter">?</span></div>
+                <div class="profile-avatar-actions">
+                    <label for="avatarFileInput">上传 / 更换头像</label>
+                    <input type="file" id="avatarFileInput" accept="image/jpeg,image/png,image/webp,image/gif">
+                    <button type="button" id="btnRemoveAvatar">移除头像</button>
+                </div>
+            </div>
+            <div class="profile-grid" id="profileGrid">
+                <div class="k">用户名</div><div class="v" id="pfUsername">—</div>
+                <div class="k">显示名</div><div class="v" id="pfName">—</div>
+                <div class="k">常驻城市</div><div class="v" id="pfHome">—</div>
+                <div class="k">体质</div><div class="v" id="pfClothing">—</div>
+                <div class="k">常查城市</div><div class="v" id="pfFavs">—</div>
+                <div class="k">备注</div><div class="v" id="pfNotes">—</div>
+            </div>
+            <div class="profile-section-title">修改密码</div>
+            <label for="pfOldPass">原密码</label>
+            <input id="pfOldPass" type="password" autocomplete="current-password">
+            <label for="pfNewPass">新密码</label>
+            <input id="pfNewPass" type="password" autocomplete="new-password">
+            <div class="auth-err" id="profileErr"></div>
+            <div class="auth-actions">
+                <button type="button" class="btn-auth-ghost" id="profileClose">关闭</button>
+                <button type="button" class="btn-auth-primary" id="profileSavePass">保存密码</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Left Half: Sidebar + Chat -->
+    <div class="left-half">
+        <div class="sidebar soft-divider-v" id="sidebar">
+            <div class="sidebar-header soft-divider-h divider-bottom">
+                <button class="btn-new-chat" id="btnNewChat">＋ 新对话</button>
+            </div>
+            <div class="session-search-wrap">
+                <input type="search" class="session-search" id="sessionSearch" placeholder="搜索会话…" autocomplete="off">
+            </div>
+            <div class="session-list" id="sessionList"></div>
+        </div>
+        <div class="layout-resizer" id="resizeSidebar" title="拖动调整侧栏宽度" aria-orientation="vertical" role="separator"></div>
+
+    <!-- Chat Panel -->
+    <div class="chat-panel soft-divider-v">
+        <div class="chat-header soft-divider-h divider-bottom">
+            <div class="chat-header-left">
+                <button class="sidebar-toggle" id="sidebarToggle">
+                    <div class="hamburger"><span></span><span></span><span></span></div>
+                </button>
+                <h2>对话</h2>
+            </div>
+            <button class="btn-clear" id="btnClear" title="清空对话">清空</button>
+        </div>
+
+        <div class="chat-messages" id="chatMessages">
+            <div class="thinking-indicator" id="thinkingIndicator">
+                <div class="thinking-dots">
+                    <span></span><span></span><span></span>
+                </div>
+                <span class="thinking-label">大脑飞速运转中......请您稍候</span>
+            </div>
+        </div>
+
+        <div class="chat-input-area soft-divider-h divider-top">
+            <div class="input-row">
+                <input type="text" class="chat-input" id="chatInput" placeholder="告诉我你想去哪里旅行..." autocomplete="off">
+                <button class="btn-mic" id="btnMic" title="语音输入">🎤</button>
+                <button class="btn-stop" id="btnStop" title="停止生成" style="display:none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                </button>
+                <button class="btn-send" id="btnSend" title="发送">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+            </div>
+            <div class="quick-actions">
+                <span class="quick-chip" data-city="北京">🌤️ 北京</span>
+                <span class="quick-chip" data-city="上海">🌃 上海</span>
+                <span class="quick-chip" data-city="广州">🌺 广州</span>
+                <span class="quick-chip" data-city="深圳">🏙️ 深圳</span>
+                <span class="quick-chip" data-city="佛山">🏮 佛山</span>
+                <span class="quick-chip" data-city="罗定">🏔️ 罗定</span>
+                <span class="quick-chip" data-city="东京">🗼 东京</span>
+                <span class="quick-chip" data-city="纽约">🗽 纽约</span>
+            </div>
+        </div>
+    </div>
+        <div class="layout-resizer" id="resizeMain" title="拖动调整对话 / 仪表盘宽度" aria-orientation="vertical" role="separator"></div>
+    </div><!-- /left-half -->
+
+    <!-- Dashboard -->
+    <div class="dashboard" id="dashboard">
+        <div class="dash-toolbar">
+            <div class="export-menu" id="exportMenu">
+                <button class="btn-export" id="btnExportToggle" type="button">📥 导出攻略 ▾</button>
+                <div class="export-dropdown">
+                    <button type="button" data-export="md">📄 Markdown 完整版</button>
+                    <button type="button" data-export="wechat">💬 微信可读文本</button>
+                    <button type="button" data-export="simple">🗒️ 简版攻略</button>
+                </div>
+            </div>
+        </div>
+        <div class="map-container" id="mapContainer" style="display:none;">
+            <div class="map-legend" id="mapLegend">🟣 出行轨迹 · 🟡 最短游玩顺序</div>
+        </div>
+        <div class="empty-state" id="emptyState">
+            <div class="empty-icon">🗺️</div>
+            <div class="empty-title">等待出行数据</div>
+            <div class="empty-sub">向小九询问旅行计划后，这里将实时显示天气、景点、路线等信息</div>
+        </div>
+        <div id="dashboardContent" style="display:none;"></div>
+    </div>
+
+</div>
+
+<!-- 景点介绍弹层 -->
+<div class="modal-overlay" id="poiModal">
+    <div class="poi-modal" role="dialog" aria-label="景点介绍" id="poiModalPanel">
+        <img class="poi-modal-hero" id="poiModalHero" alt="" style="display:none" referrerpolicy="no-referrer">
+        <div class="poi-modal-body">
+            <h3 class="poi-modal-title" id="poiModalTitle">景点</h3>
+            <div class="poi-modal-meta" id="poiModalMeta"></div>
+            <div id="poiModalContent">
+                <div class="poi-modal-loading"><span class="spin"></span>正在整理介绍…</div>
+            </div>
+        </div>
+        <div class="poi-modal-actions">
+            <button type="button" class="poi-close-btn" id="poiModalClose">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 天机记忆编辑弹层 -->
+<div class="modal-overlay" id="memoryModal">
+    <div class="memory-modal" role="dialog" aria-label="天机记忆库">
+        <h3>🧠 天机 · 记忆库</h3>
+        <div class="mem-row">
+            <label>姓名</label>
+            <input id="memName" placeholder="可选">
+        </div>
+        <div class="mem-row">
+            <label>常驻 / 家乡城市</label>
+            <input id="memHome" placeholder="如：罗定">
+        </div>
+        <div class="mem-row">
+            <label>体质偏好</label>
+            <select id="memClothing">
+                <option value="normal">普通</option>
+                <option value="cold_sensitive">怕冷</option>
+                <option value="heat_sensitive">怕热</option>
+            </select>
+        </div>
+        <div class="mem-row">
+            <label>备注</label>
+            <textarea id="memNotes" rows="2" placeholder="如：喜欢下雨天"></textarea>
+        </div>
+        <div class="mem-actions">
+            <button type="button" class="btn-ghost" id="memCancel">关闭</button>
+            <button type="button" class="btn-primary-sm" id="memSave">保存画像</button>
+        </div>
+        <div class="mem-facts">
+            <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:8px;">记忆事实（可删除错误条目）</div>
+            <div id="memFactsList"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+window.APP_CONFIG = {
+  gaodeJsKey: {{ gaode_js_key|tojson }},
+  hotReload: {{ hot_reload|tojson }}
+};
+</script>
+<script src="{{ url_for('static', filename='js/core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+<script src="{{ url_for('static', filename='js/map.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/chat.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% if hot_reload %}
+<script>
+(function hotReloadSSE() {
+    // SSE 长连接：服务端检测到前端文件变更再推送，避免轮询刷 access log
+    let lastV = null;
+    let es;
+    function connect() {
+        try {
+            es = new EventSource('/api/dev/reload-stream');
+            es.onmessage = (ev) => {
+                try {
+                    const d = JSON.parse(ev.data || '{}');
+                    if (lastV === null) { lastV = d.v; return; }
+                    if (d.v !== lastV) location.reload();
+                } catch (_) { /* ignore */ }
+            };
+            es.onerror = () => {
+                try { es.close(); } catch (_) {}
+                setTimeout(connect, 3000);
+            };
+        } catch (e) { /* EventSource 不可用时静默 */ }
+    }
+    connect();
+})();
+</script>
+{% endif %}
+</body>
+</html>

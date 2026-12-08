@@ -32,8 +32,8 @@ if sys.platform == "win32":
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
-import db as user_db
-import weather_server as ws
+from backend import db as user_db
+import backend.runtime as ws
 
 GOLDEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_golden.json")
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_results")
