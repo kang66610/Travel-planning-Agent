@@ -5,7 +5,7 @@
 ## ✨ 核心特性
 
 - 🤖 **Agent 架构** — LangChain/LangGraph ReAct 循环，多工具动态调度，按查询复杂度自动调整迭代上限
-- 🧠 **RAG 记忆** — text2vec + FAISS 向量检索，语义去重，按用户隔离；保存时合并快照避免并发丢写
+- 🧠 **RAG 记忆** — bge-small-zh（ONNX）+ FAISS 向量检索，语义去重，按用户隔离；保存时合并快照避免并发丢写
 - 🌤️ **天气感知** — 实时天气 + 3日预报 + 空气质量 + 预警检查
 - 📍 **地图可视化** — 高德 JS API 标注 + 浏览器定位（逆地理走服务端代理）
 - 🍜 **美食景点** — 高德 POI 搜索，评分/价格/地址展示
@@ -26,7 +26,7 @@
 |------|------|
 | 后端 | Python / Flask / LangChain (LangGraph) / SQLite |
 | AI | DeepSeek 兼容接口 |
-| RAG | sentence-transformers / FAISS（按用户持久化） |
+| RAG | fastembed（ONNX）/ FAISS（按用户持久化） |
 | 天气 | 和风天气 API / AQICN |
 | 地图 | 高德 Web 服务（服务端）+ JS API（前端，可回退同一 Key） |
 | 前端 | 原生 HTML/CSS/JS / Canvas |
@@ -111,8 +111,7 @@ python eval.py --category 天气
 ├── backend/                   # 后端包
 │   ├── app.py / app_factory.py
 │   ├── config.py / context.py / llm.py / http_client.py
-│   ├── db.py / memory_rag.py
-│   ├── runtime.py             # 兼容门面（供 mcp/eval 导入）
+│   ├── db.py / memory_rag.py  # SQLite 与 ONNX 嵌入检索
 │   ├── tools/                 # 天气/地图/预算等真实工具模块
 │   ├── agent/                 # prompt / graph / SSE / runner
 │   ├── services/              # 记忆等业务服务
@@ -124,7 +123,7 @@ python eval.py --category 天气
 │       └── js/                # core / auth / map / dashboard / chat / app
 ├── mcp_server.py / eval.py / clean_memory.py
 ├── data/                      # SQLite（运行时）
-├── .memory/                   # RAG 元数据目录
+├── .memory/                   # 旧索引备份；当前 FAISS 在 LOCALAPPDATA/TravelAgentFAISS
 ├── .env.example
 └── README.md
 ```
