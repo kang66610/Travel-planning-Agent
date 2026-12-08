@@ -20,8 +20,6 @@ import sys
 import time
 from datetime import datetime
 
-os.environ.setdefault("TRAVEL_AGENT_LITE", "1")
-
 # Windows GBK 控制台兼容：避免 ✅/❌ 等字符打印崩溃
 if sys.platform == "win32":
     try:
@@ -33,7 +31,11 @@ if sys.platform == "win32":
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 from backend import db as user_db
-import backend.runtime as ws
+from backend.agent.graph import agent_graph
+from backend.agent.prompt import SYSTEM_PROMPT
+from backend.config import MAX_ITERATIONS, MODEL_NAME
+from backend.context import bind_user_context
+from backend.llm import llm
 
 GOLDEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_golden.json")
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_results")
@@ -41,7 +43,7 @@ RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_res
 # 评估使用独立系统用户，避免污染真实用户记忆，并让定位/记忆类工具有上下文
 user_db.init_db()
 _EVAL_UID = user_db.ensure_system_user("eval")
-ws.bind_user_context(_EVAL_UID)
+bind_user_context(_EVAL_UID)
 
 JUDGE_PROMPT = """你是一个严格的评估者。根据评估标准给 Agent 的回答打分（1-5 整数）。
 
@@ -64,16 +66,16 @@ def run_case(case: dict, use_judge: bool) -> dict:
     """运行单条评估用例"""
     query = case["query"]
     started = time.time()
-    ws.bind_user_context(_EVAL_UID)
+    bind_user_context(_EVAL_UID)
 
-    messages = [SystemMessage(content=ws.SYSTEM_PROMPT), HumanMessage(content=query)]
-    config = {"recursion_limit": (ws.MAX_ITERATIONS * 2) + 2}
+    messages = [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=query)]
+    config = {"recursion_limit": (MAX_ITERATIONS * 2) + 2}
 
     tools_called = []
     final_reply = ""
     error = None
     try:
-        state = ws.agent_graph.invoke({"messages": messages}, config=config)
+        state = agent_graph.invoke({"messages": messages}, config=config)
         for msg in state["messages"]:
             if isinstance(msg, ToolMessage):
                 tools_called.append(msg.name)
@@ -106,7 +108,7 @@ def run_case(case: dict, use_judge: bool) -> dict:
     judge_score = None
     if use_judge and final_reply:
         try:
-            resp = ws.llm.invoke(JUDGE_PROMPT.format(
+            resp = llm.invoke(JUDGE_PROMPT.format(
                 query=query, reply=final_reply[:1200],
                 tools=", ".join(tools_ordered) or "无", rubric=case.get("rubric", "")))
             digits = "".join(ch for ch in resp.content.strip() if ch.isdigit())
@@ -172,7 +174,7 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     report = {
         "time": datetime.now().isoformat(),
-        "model": ws.MODEL_NAME,
+        "model": MODEL_NAME,
         "tool_pass_rate": passed / total,
         "judge_avg": avg_score,
         "results": results,

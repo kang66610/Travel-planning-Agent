@@ -1,7 +1,7 @@
 """Flask 应用入口。"""
 from __future__ import annotations
 
-from backend.runtime import app  # noqa: F401
+from backend.app_factory import app  # noqa: F401
 from backend.config import FLASK_HOST, FLASK_PORT
 
 
